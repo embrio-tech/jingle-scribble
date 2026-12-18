@@ -1,0 +1,44 @@
+# Copy this file to config.toml and fill in the values.
+# Every value can also come from an environment variable. Use the JINGLE_
+# prefix and a double underscore for nested keys, for example
+# JINGLE_PAPER__CHARS_PER_LINE=50 or JINGLE_OPENROUTER__API_KEY=sk-...
+
+[openrouter]
+api_key = ""                                             # OpenRouter API key
+model = "deepseek/deepseek-v4.1-flash"                   # primary model id
+fallback_models = [
+    "mistralai/mistral-small-2603",
+    "google/gemini-3.1-flash-lite",
+]
+max_tokens = 600
+temperature = 0.7
+timeout = 60.0
+max_words = 160
+
+[google]
+client_id = ""            # Google OAuth client id
+client_secret = ""        # Google OAuth client secret
+spreadsheet_id = ""       # recipient list spreadsheet id
+callback_port = 10530
+
+[cnc]
+url = "http://cnc.iot.local:8000"
+token = ""                # CNC.js bearer token
+port = "/dev/ttyACM0"
+timeout = 30.0
+
+[paper]
+width = 105.0
+height = 140.0
+margin = 16.0
+chars_per_line = 50       # maximum 75
+
+[handwriting]
+style = 5                 # 0 to 12
+bias = 0.6
+line_spacing = 1.0
+par_spacing = 0.5
+device = "cpu"            # auto, cpu, mps, or cuda
+seed = 0
+
+# output_dir = "/absolute/path/to/output"   # unset uses a per-run temp dir
