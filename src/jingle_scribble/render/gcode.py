@@ -13,10 +13,12 @@ same polylines. See ``tests/golden/test_gcode_parity.py``.
 from __future__ import annotations
 
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 
-from .layout import Layout
+if TYPE_CHECKING:
+    from .layout import Layout
 
 PRECISION = 6
 DRAW_SPEED = 2000

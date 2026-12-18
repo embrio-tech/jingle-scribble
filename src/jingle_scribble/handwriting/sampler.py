@@ -8,13 +8,16 @@ teacher-forced over the style strokes first, then freed to run.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 import numpy as np
 import torch
 
-from .alphabet import ALPHABET_SIZE, MAX_CHAR_LEN, MAX_STROKE_LEN, encode_ascii
+from .alphabet import ALPHABET_SIZE, encode_ascii
 from .model import CellState, LSTMAttentionCell, select_state, zero_state
-from .styles import Style
+
+if TYPE_CHECKING:
+    from .styles import Style
 
 MAX_PRIME_STROKE_LEN = 1200
 MAX_PRIME_CHAR_LEN = 120
@@ -33,7 +36,7 @@ class SampleRequest:
 
 def _prepare_inputs(
     requests: list[SampleRequest],
-) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
     """Build the char tensor, char lengths, and style stroke tensor."""
     batch = len(requests)
     x_prime = torch.zeros(batch, MAX_PRIME_STROKE_LEN, 3)
@@ -56,7 +59,7 @@ def _prepare_inputs(
     return chars, chars_len, x_prime, x_prime_len
 
 
-def _prime(
+def _prime(  # noqa: PLR0913, PLR0917
     model: LSTMAttentionCell,
     x_prime: torch.Tensor,
     x_prime_len: torch.Tensor,
@@ -71,14 +74,12 @@ def _prime(
         valid = (step < x_prime_len).unsqueeze(1).to(x_prime.dtype)
         if not bool(valid.any()):
             break
-        _, new_state, _ = model(
-            x_prime[:, step], state, attention_values, chars_len, bias
-        )
+        _, new_state, _ = model(x_prime[:, step], state, attention_values, chars_len, bias)
         state = select_state(state, new_state, valid)
     return state
 
 
-def _free_run(
+def _free_run(  # noqa: PLR0913, PLR0917
     model: LSTMAttentionCell,
     state: CellState,
     attention_values: torch.Tensor,
@@ -104,9 +105,7 @@ def _free_run(
         outputs: list[torch.Tensor] = []
         finished = torch.zeros(batch, dtype=torch.bool, device=device)
         for _ in range(max_steps):
-            _, new_state, _ = model(
-                current_input, state, attention_values, chars_len, bias
-            )
+            _, new_state, _ = model(current_input, state, attention_values, chars_len, bias)
             offsets, eos, _ = model.parse_attributes(new_state, bias, generator)
             emit = torch.cat([offsets, eos], dim=1)
             emit = torch.where(finished.unsqueeze(1), torch.zeros_like(emit), emit)
@@ -155,15 +154,11 @@ def sample(
     max_steps = STEPS_PER_CHAR * max_text
 
     if prime:
-        state = _prime(
-            model, x_prime, x_prime_len, attention_values, chars_len, bias
-        )
+        state = _prime(model, x_prime, x_prime_len, attention_values, chars_len, bias)
     else:
         state = zero_state(len(requests), chars.shape[1], device=torch.device("cpu"))
 
-    samples = _free_run(
-        model, state, attention_values, chars_len, bias, max_steps, generator
-    )
+    samples = _free_run(model, state, attention_values, chars_len, bias, max_steps, generator)
     result: list[np.ndarray] = []
     array = samples.cpu().numpy()
     for row in range(array.shape[0]):

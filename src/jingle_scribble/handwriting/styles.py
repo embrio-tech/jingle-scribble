@@ -29,14 +29,11 @@ def load_styles() -> dict[int, Style]:
     """Load and cache every handwriting style primitive."""
     if not STYLES_NPZ.exists() or not STYLES_JSON.exists():
         raise FileNotFoundError(
-            f"handwriting styles missing at {ASSETS_DIR}; "
-            "run scripts/convert_checkpoint.py"
+            f"handwriting styles missing at {ASSETS_DIR}; run scripts/convert_checkpoint.py"
         )
     with np.load(STYLES_NPZ, allow_pickle=False) as data:
         chars = json.loads(STYLES_JSON.read_text(encoding="utf-8"))
-        return {
-            int(key): Style(strokes=data[key], chars=chars[key]) for key in data.files
-        }
+        return {int(key): Style(strokes=data[key], chars=chars[key]) for key in data.files}
 
 
 def get_style(index: int) -> Style:

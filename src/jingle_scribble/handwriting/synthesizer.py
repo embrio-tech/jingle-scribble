@@ -4,17 +4,21 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from functools import cache
+from typing import TYPE_CHECKING
 
 import numpy as np
 import torch
-from numpy.typing import NDArray
 
 from .alphabet import MAX_CHAR_LEN, SymbolError, ensure_supported
-from .model import LSTMAttentionCell
 from .sampler import DEFAULT_BIAS, SampleRequest, sample
 from .strokes import process_stroke
-from .styles import get_style
+from .styles import Style, get_style
 from .weights import load_model
+
+if TYPE_CHECKING:
+    from numpy.typing import NDArray
+
+    from .model import LSTMAttentionCell
 
 DEVICES = ("auto", "cpu", "mps", "cuda")
 
@@ -86,7 +90,7 @@ class HandwritingSynthesizer:
             ensure_supported(line, index)
 
         requests: list[SampleRequest] = []
-        styles = []
+        styles: list[Style | None] = []
         for line in lines:
             if line:
                 style = get_style(spec.style)
@@ -124,12 +128,12 @@ def get_synthesizer(device: str = "cpu") -> HandwritingSynthesizer:
 
 
 __all__ = [
+    "MAX_CHAR_LEN",
     "HandwritingError",
     "HandwritingSpec",
     "HandwritingSynthesizer",
-    "MAX_CHAR_LEN",
     "StrokeLine",
+    "SymbolError",
     "get_synthesizer",
     "resolve_device",
-    "SymbolError",
 ]

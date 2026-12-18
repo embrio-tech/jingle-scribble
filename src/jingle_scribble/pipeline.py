@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from .domain import CardContent, CardRequest, PaperSpec
+from .domain import CardContent, CardRequest, Language, PaperSpec, Tone
 from .handwriting.synthesizer import HandwritingSpec, HandwritingSynthesizer
 from .render.gcode import write_gcode
 from .render.layout import Layout, layout_card
@@ -88,6 +88,31 @@ class CardPipeline:
         """Generate text and render the card files."""
         content = await self.generate_text(request)
         return self.render(content)
+
+    def content_from_text(
+        self,
+        text: str,
+        language: Language | None = None,
+        tone: Tone | None = None,
+    ) -> CardContent:
+        """Build card content from edited text."""
+        clean = sanitize(text)
+        lines = wrap_text(clean, self.settings.paper.chars_per_line)
+        return CardContent(
+            text=clean,
+            lines=lines,
+            language=language or Language.ENGLISH,
+            tone=tone or Tone.INFORMAL,
+        )
+
+    def render_text(
+        self,
+        text: str,
+        language: Language | None = None,
+        tone: Tone | None = None,
+    ) -> CardResult:
+        """Sanitize, wrap, and render edited text."""
+        return self.render(self.content_from_text(text, language, tone))
 
 
 def build_generator(settings: Settings) -> OpenRouterGenerator:

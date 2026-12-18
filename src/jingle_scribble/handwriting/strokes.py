@@ -6,9 +6,13 @@ Only the functions the inference pipeline uses are kept:
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import numpy as np
-from numpy.typing import NDArray
 from scipy.signal import savgol_filter
+
+if TYPE_CHECKING:
+    from numpy.typing import NDArray
 
 SAVGOL_WINDOW = 7
 SAVGOL_ORDER = 3
@@ -54,9 +58,7 @@ def align(coords: NDArray[np.floating]) -> NDArray[np.floating]:
     x = np.concatenate([np.ones([x.shape[0], 1]), x], axis=1)
     offset, slope = np.linalg.inv(x.T.dot(x)).dot(x.T).dot(y).squeeze()
     theta = np.arctan(slope)
-    rotation_matrix = np.array(
-        [[np.cos(theta), -np.sin(theta)], [np.sin(theta), np.cos(theta)]]
-    )
+    rotation_matrix = np.array([[np.cos(theta), -np.sin(theta)], [np.sin(theta), np.cos(theta)]])
     coords[:, :2] = np.dot(coords[:, :2], rotation_matrix) - offset
     return coords
 

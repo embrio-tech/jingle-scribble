@@ -6,6 +6,7 @@
 .vscode
 .venv
 .idea
+.kilo
 
 config.toml
 .state

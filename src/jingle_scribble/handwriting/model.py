@@ -9,18 +9,22 @@ TF ``lstm_cell``, ``lstm2`` is ``lstm_cell_1``, ``lstm3`` is ``lstm_cell_2``).
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
-import numpy as np
 import torch
 from torch import Tensor, nn
 
 from .alphabet import ALPHABET_SIZE
+
+if TYPE_CHECKING:
+    import numpy as np
 
 LSTM_SIZE = 400
 OUTPUT_MIXTURE_COMPONENTS = 20
 ATTENTION_MIXTURE_COMPONENTS = 10
 WINDOW_SIZE = ALPHABET_SIZE
 OUTPUT_UNITS = 6 * OUTPUT_MIXTURE_COMPONENTS + 1
+MIN_MIXTURE_WEIGHT = 0.01
 
 # Input sizes of the three stacked LSTM cells.
 LSTM1_INPUT_SIZE = 3 + WINDOW_SIZE
@@ -138,9 +142,7 @@ class LSTMAttentionCell(nn.Module):
 
         attention_inputs = torch.cat([state.w, inputs, h1], dim=1)
         attention_params = self.attention(attention_inputs)
-        alpha, beta, kappa = torch.chunk(
-            torch.nn.functional.softplus(attention_params), 3, dim=1
-        )
+        alpha, beta, kappa = torch.chunk(torch.nn.functional.softplus(attention_params), 3, dim=1)
         kappa = state.kappa + kappa / 25.0
         beta = beta.clamp(min=0.01)
 
@@ -201,11 +203,11 @@ class LSTMAttentionCell(nn.Module):
         pis = pis * (1 + bias)
         sigmas = sigmas - bias
         pis = torch.softmax(pis, dim=-1)
-        pis = torch.where(pis < 0.01, torch.zeros_like(pis), pis)
+        pis = torch.where(pis < MIN_MIXTURE_WEIGHT, torch.zeros_like(pis), pis)
         sigmas = torch.exp(sigmas).clamp(min=sigma_eps)
         rhos = torch.tanh(rhos).clamp(min=eps - 1.0, max=1.0 - eps)
         es = torch.sigmoid(es).clamp(min=eps, max=1.0 - eps)
-        es = torch.where(es < 0.01, torch.zeros_like(es), es)
+        es = torch.where(es < MIN_MIXTURE_WEIGHT, torch.zeros_like(es), es)
         return [pis, mus, sigmas, rhos, es]
 
     def termination_condition(

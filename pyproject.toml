@@ -64,18 +64,7 @@ packages = ["src/jingle_scribble"]
 line-length = 100
 target-version = "py312"
 src = ["src", "tests"]
-extend-exclude = [
-    "handwriting",
-    "gui",
-    "scripts",
-    "main.py",
-    "card.py",
-    "cardgenerator.py",
-    "gcode.py",
-    "globals.py",
-    "test.py",
-    "setup.py",
-]
+extend-exclude = ["scripts"]
 
 [tool.ruff.lint]
 select = [
@@ -113,7 +102,6 @@ python_version = "3.12"
 strict = true
 files = ["src", "tests"]
 plugins = ["pydantic.mypy"]
-exclude = "(^|/)(handwriting|gui|scripts)(/|$)|^(main|card|cardgenerator|gcode|globals|test|setup)\\.py$"
 
 [[tool.mypy.overrides]]
 module = ["svgwrite.*", "googleapiclient.*", "google_auth_oauthlib.*", "google.auth.*", "google.oauth2.*", "unidecode.*", "scipy.*"]
