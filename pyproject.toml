@@ -107,8 +107,12 @@ plugins = ["pydantic.mypy"]
 exclude = "(^|/)(handwriting|gui|scripts)(/|$)|^(main|card|cardgenerator|gcode|globals|test|setup)\\.py$"
 
 [[tool.mypy.overrides]]
-module = ["svgwrite.*", "googleapiclient.*", "google_auth_oauthlib.*", "unidecode.*", "scipy.*"]
+module = ["svgwrite.*", "googleapiclient.*", "google_auth_oauthlib.*", "google.auth.*", "google.oauth2.*", "unidecode.*", "scipy.*"]
 ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["jingle_scribble.integrations.google_auth"]
+disable_error_code = ["no-untyped-call", "no-any-return"]
 
 [tool.pytest.ini_options]
 addopts = "--strict-markers --strict-config --cov=jingle_scribble --cov-report=term-missing --cov-fail-under=85"

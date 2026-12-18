@@ -11,6 +11,7 @@ from jingle_scribble.handwriting.model import (
     zero_state,
 )
 from jingle_scribble.handwriting.sampler import SampleRequest, sample
+from jingle_scribble.handwriting.styles import get_style
 from jingle_scribble.handwriting.synthesizer import (
     HandwritingSpec,
     HandwritingSynthesizer,
@@ -62,9 +63,21 @@ def test_sample_seed_is_deterministic(model: LSTMAttentionCell) -> None:
     np.testing.assert_allclose(first, second)
 
 
-def test_bias_reduces_variance(model: LSTMAttentionCell) -> None:
-    low = sample(model, [SampleRequest(text="sample text", bias=0.0)], prime=False)[0]
-    high = sample(model, [SampleRequest(text="sample text", bias=2.0)], prime=False)[0]
+@pytest.mark.parametrize("seed", [0, 1, 2, 3])
+def test_bias_reduces_variance(model: LSTMAttentionCell, seed: int) -> None:
+    style = get_style(5)
+    low = sample(
+        model,
+        [SampleRequest(text="sample text", style=style, bias=0.0)],
+        prime=True,
+        generator=torch.Generator().manual_seed(seed),
+    )[0]
+    high = sample(
+        model,
+        [SampleRequest(text="sample text", style=style, bias=2.0)],
+        prime=True,
+        generator=torch.Generator().manual_seed(seed),
+    )[0]
     low_std = float(np.abs(np.diff(low[:, :2], axis=0)).mean())
     high_std = float(np.abs(np.diff(high[:, :2], axis=0)).mean())
     assert high_std <= low_std
