@@ -1,0 +1,123 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "jingle-scribble"
+version = "0.1.0"
+description = "Generate handwritten Christmas cards as SVG and GCODE, powered by an RNN handwriting synthesis model and an LLM."
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.12"
+authors = [{ name = "EMBRIO.tech" }]
+keywords = ["handwriting", "rnn", "svg", "gcode", "plotter", "llm"]
+dependencies = [
+    "torch>=2.4",
+    "numpy>=2.0",
+    "scipy>=1.13",
+    "safetensors>=0.4",
+    "svgwrite>=1.4",
+    "textual>=0.80",
+    "openai>=1.50",
+    "httpx>=0.27",
+    "pydantic>=2.8",
+    "pydantic-settings>=2.4",
+    "platformdirs>=4.2",
+    "unidecode>=1.3",
+    "google-api-python-client>=2.140",
+    "google-auth-oauthlib>=1.2",
+]
+
+[project.scripts]
+jingle-scribble = "jingle_scribble.cli:main"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "pytest-asyncio>=0.24",
+    "pytest-cov>=6.0",
+    "respx>=0.21",
+    "textual-dev>=1.6",
+    "ruff>=0.7",
+    "mypy>=1.11",
+    "pre-commit>=3.8",
+]
+
+[tool.uv.sources]
+torch = [
+    { index = "pytorch-cpu", marker = "sys_platform == 'linux'" },
+]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/jingle_scribble"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"src/jingle_scribble/handwriting/assets" = "jingle_scribble/handwriting/assets"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+extend-exclude = [
+    "handwriting",
+    "gui",
+    "scripts",
+    "main.py",
+    "card.py",
+    "cardgenerator.py",
+    "gcode.py",
+    "globals.py",
+    "test.py",
+    "setup.py",
+]
+
+[tool.ruff.lint]
+select = [
+    "E",
+    "F",
+    "I",
+    "UP",
+    "B",
+    "SIM",
+    "C4",
+    "PTH",
+    "RUF",
+    "ASYNC",
+    "S",
+    "N",
+    "PL",
+    "TCH",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "PLR2004"]
+"src/jingle_scribble/tui/**" = ["PLR0913"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+files = ["src", "tests"]
+plugins = ["pydantic.mypy"]
+exclude = "(^|/)(handwriting|gui|scripts)(/|$)|^(main|card|cardgenerator|gcode|globals|test|setup)\\.py$"
+
+[[tool.mypy.overrides]]
+module = ["svgwrite.*", "googleapiclient.*", "google_auth_oauthlib.*", "unidecode.*", "scipy.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+addopts = "--strict-markers --strict-config --cov=jingle_scribble --cov-report=term-missing --cov-fail-under=85"
+testpaths = ["tests"]
+asyncio_mode = "auto"
+markers = ["golden: parity tests against the converted TF checkpoint"]
+
+[tool.coverage.run]
+source = ["src/jingle_scribble"]
+branch = true
+
+[tool.coverage.report]
+exclude_lines = ["pragma: no cover", "if TYPE_CHECKING:", "raise NotImplementedError"]

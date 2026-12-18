@@ -1,11 +1,29 @@
 **/.env
-**/.tmp
 **/.envrc
-**/*.gcode
-**/*.svg
+**/.tmp
 **/.DS_Store
 **/__pycache__
 .vscode
+.venv
+.idea
 
 config.toml
 .state
+
+# build artifacts
+dist/
+build/
+*.egg-info/
+
+# test and coverage artifacts
+.pytest_cache
+.coverage
+coverage.xml
+htmlcov/
+.mypy_cache
+.ruff_cache
+
+# generated output
+out/
+*.gcode
+*.svg
