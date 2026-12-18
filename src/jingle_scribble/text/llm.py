@@ -1,20 +1,22 @@
-"""Language model access through OpenRouter."""
+"""Language model access through the official OpenRouter SDK."""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Protocol, cast
 
-import httpx
-from openai import APIError, AsyncOpenAI
+from openrouter import OpenRouter
+from openrouter.errors import OpenRouterError
 
 from ..errors import CardTextError
 from .prompt import build_messages
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+
+    from openrouter.components.chatmessages import ChatMessagesTypedDict
+
     from ..domain import CardRequest
     from ..settings import OpenRouterSettings
-
-OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 
 
 class TextGenerator(Protocol):
@@ -28,18 +30,11 @@ class TextGenerator(Protocol):
 class OpenRouterGenerator:
     """Generate card text with a model served by OpenRouter."""
 
-    def __init__(
-        self,
-        settings: OpenRouterSettings,
-        http_client: httpx.AsyncClient | None = None,
-    ) -> None:
+    def __init__(self, settings: OpenRouterSettings) -> None:
         self._settings = settings
-        self._client = AsyncOpenAI(
+        self._client = OpenRouter(
             api_key=settings.api_key.get_secret_value(),
-            base_url=OPENROUTER_BASE_URL,
-            timeout=settings.timeout,
-            max_retries=2,
-            http_client=_cast_client(http_client),
+            timeout_ms=int(settings.timeout * 1000),
         )
 
     async def generate(self, request: CardRequest) -> str:
@@ -53,45 +48,29 @@ class OpenRouterGenerator:
         raise CardTextError("the model returned empty or invalid text after two attempts")
 
     async def _complete(self, request: CardRequest) -> str:
-        models = [self._settings.model, *self._settings.fallback_models]
         try:
-            response = await self._client.chat.completions.create(
+            response = await self._client.chat.send_async(
                 model=self._settings.model,
-                messages=build_messages(request),  # type: ignore[arg-type]
+                models=[self._settings.model, *self._settings.fallback_models],
+                messages=cast("Iterable[ChatMessagesTypedDict]", build_messages(request)),
                 max_tokens=self._settings.max_tokens,
                 temperature=self._settings.temperature,
-                extra_body={
-                    "models": models,
-                    "reasoning": {"exclude": True},
-                },
+                reasoning={"exclude": True},
+                stream=False,
             )
-        except (APIError, httpx.HTTPError) as error:
+        except OpenRouterError as error:
             raise CardTextError(f"the language model request failed: {error}") from error
-        except ValueError as error:
-            raise CardTextError(
-                f"the language model returned data the client cannot parse: {error}"
-            ) from error
 
         if not response.choices:
             raise CardTextError("the language model returned no choices")
-        content = response.choices[0].message.content or ""
-        return content.strip()
+        content = response.choices[0].message.content
+        return content.strip() if isinstance(content, str) else ""
 
     async def aclose(self) -> None:
-        """Close the underlying HTTP client."""
-        await self._client.close()
+        """Close the OpenRouter client."""
+        await self._client.__aexit__(None, None, None)  # type: ignore[no-untyped-call]
 
 
 def _is_valid(text: str, max_words: int) -> bool:
     """Return True when text is non-empty and within the word limit."""
     return bool(text.strip()) and len(text.split()) <= max_words
-
-
-def _cast_client(client: httpx.AsyncClient | None) -> Any:
-    """Return the client unchanged, typed as ``Any``.
-
-    The OpenAI SDK vendors its own httpx build, so its static ``http_client``
-    type differs from the installed httpx package even though the runtime
-    object is compatible.
-    """
-    return client

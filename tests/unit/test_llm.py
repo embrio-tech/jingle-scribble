@@ -1,126 +1,117 @@
 from __future__ import annotations
 
-import json
+from types import SimpleNamespace
+from typing import Any
 
-import httpx
 import pytest
-import respx
+from openrouter.errors import OpenRouterError
 from pydantic import SecretStr
 
 from jingle_scribble.domain import CardRequest
 from jingle_scribble.errors import CardTextError
 from jingle_scribble.settings import OpenRouterSettings
-from jingle_scribble.text.llm import OPENROUTER_BASE_URL, OpenRouterGenerator
-
-ENDPOINT = f"{OPENROUTER_BASE_URL}/chat/completions"
+from jingle_scribble.text.llm import OpenRouterGenerator
 
 
-def _completion(content: str) -> dict[str, object]:
-    return {
-        "id": "gen-1",
-        "object": "chat.completion",
-        "created": 0,
-        "model": "deepseek/deepseek-v4.1-flash",
-        "choices": [
-            {
-                "index": 0,
-                "message": {"role": "assistant", "content": content},
-                "finish_reason": "stop",
-            }
-        ],
-    }
+class FakeChat:
+    def __init__(self, replies: list[object]) -> None:
+        self._replies = list(replies)
+        self.calls: list[dict[str, Any]] = []
+
+    async def send_async(self, **kwargs: object) -> object:
+        self.calls.append(kwargs)
+        reply = self._replies.pop(0) if len(self._replies) > 1 else self._replies[0]
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
 
 
-def _settings() -> OpenRouterSettings:
+class FakeClient:
+    def __init__(self, chat: FakeChat) -> None:
+        self.chat = chat
+
+    async def __aexit__(self, *args: object) -> None:
+        return None
+
+
+def _completion(content: str | None) -> object:
+    message = SimpleNamespace(content=content)
+    return SimpleNamespace(choices=[SimpleNamespace(message=message)])
+
+
+def _settings(max_words: int = 160) -> OpenRouterSettings:
     return OpenRouterSettings(
         api_key=SecretStr("test-key"),
         model="deepseek/deepseek-v4.1-flash",
-        fallback_models=[],
+        max_words=max_words,
     )
 
 
-def _generator(mock: respx.MockRouter) -> OpenRouterGenerator:
-    return OpenRouterGenerator(_settings(), http_client=httpx.AsyncClient())
+def _generator(chat: FakeChat) -> OpenRouterGenerator:
+    generator = OpenRouterGenerator(_settings())
+    generator._client = FakeClient(chat)  # type: ignore[assignment]
+    return generator
 
 
 async def test_generate_returns_text() -> None:
-    with respx.mock(assert_all_called=False) as mock:
-        mock.post(ENDPOINT).mock(
-            return_value=httpx.Response(200, json=_completion("Merry Christmas"))
-        )
-        generator = _generator(mock)
-        text = await generator.generate(CardRequest(recipient="Anna"))
-        await generator.aclose()
-    assert text == "Merry Christmas"
+    chat = FakeChat([_completion("Merry Christmas")])
+    generator = _generator(chat)
+    assert await generator.generate(CardRequest(recipient="Anna")) == "Merry Christmas"
+    await generator.aclose()
 
 
-async def test_generate_regenerates_on_too_many_words() -> None:
+async def test_request_sets_model_and_reasoning() -> None:
+    chat = FakeChat([_completion("Hello")])
+    generator = _generator(chat)
+    await generator.generate(CardRequest(recipient="Anna"))
+    call = chat.calls[0]
+    assert call["model"] == "deepseek/deepseek-v4.1-flash"
+    assert call["models"][0] == "deepseek/deepseek-v4.1-flash"
+    assert call["reasoning"] == {"exclude": True}
+    assert call["max_tokens"] == 600
+
+
+async def test_generate_retries_on_too_many_words() -> None:
     too_long = " ".join(["word"] * 200)
-    with respx.mock(assert_all_called=False) as mock:
-        route = mock.post(ENDPOINT)
-        route.side_effect = [
-            httpx.Response(200, json=_completion(too_long)),
-            httpx.Response(200, json=_completion("Short and kind wishes")),
-        ]
-        generator = _generator(mock)
-        text = await generator.generate(CardRequest(recipient="Anna"))
-        await generator.aclose()
-    assert text == "Short and kind wishes"
-    assert route.call_count == 2
+    chat = FakeChat([_completion(too_long), _completion("Short and kind wishes")])
+    generator = _generator(chat)
+    assert await generator.generate(CardRequest(recipient="Anna")) == "Short and kind wishes"
+    assert len(chat.calls) == 2
+    await generator.aclose()
 
 
 async def test_generate_raises_after_two_bad_attempts() -> None:
     too_long = " ".join(["word"] * 200)
-    with respx.mock(assert_all_called=False) as mock:
-        mock.post(ENDPOINT).mock(return_value=httpx.Response(200, json=_completion(too_long)))
-        generator = _generator(mock)
-        with pytest.raises(CardTextError):
-            await generator.generate(CardRequest(recipient="Anna"))
-        await generator.aclose()
-
-
-async def test_generate_raises_on_http_error() -> None:
-    with respx.mock(assert_all_called=False) as mock:
-        mock.post(ENDPOINT).mock(return_value=httpx.Response(500, json={"error": "boom"}))
-        generator = _generator(mock)
-        with pytest.raises(CardTextError):
-            await generator.generate(CardRequest(recipient="Anna"))
-        await generator.aclose()
-
-
-async def test_generate_raises_on_empty_choice() -> None:
-    with respx.mock(assert_all_called=False) as mock:
-        route = mock.post(ENDPOINT)
-        route.mock(return_value=httpx.Response(200, json=_completion("")))
-        generator = _generator(mock)
-        with pytest.raises(CardTextError):
-            await generator.generate(CardRequest(recipient="Anna"))
-        await generator.aclose()
-    assert route.call_count == 2
+    chat = FakeChat([_completion(too_long)])
+    generator = _generator(chat)
+    with pytest.raises(CardTextError):
+        await generator.generate(CardRequest(recipient="Anna"))
+    assert len(chat.calls) == 2
+    await generator.aclose()
 
 
 async def test_generate_retries_empty_then_succeeds() -> None:
-    with respx.mock(assert_all_called=False) as mock:
-        route = mock.post(ENDPOINT)
-        route.side_effect = [
-            httpx.Response(200, json=_completion("")),
-            httpx.Response(200, json=_completion("Merry Christmas")),
-        ]
-        generator = _generator(mock)
-        text = await generator.generate(CardRequest(recipient="Anna"))
-        await generator.aclose()
-    assert text == "Merry Christmas"
-    assert route.call_count == 2
+    chat = FakeChat([_completion(""), _completion("Merry Christmas")])
+    generator = _generator(chat)
+    assert await generator.generate(CardRequest(recipient="Anna")) == "Merry Christmas"
+    await generator.aclose()
 
 
-async def test_request_excludes_reasoning() -> None:
-    with respx.mock(assert_all_called=False) as mock:
-        route = mock.post(ENDPOINT).mock(
-            return_value=httpx.Response(200, json=_completion("Hello"))
-        )
-        generator = _generator(mock)
+async def test_generate_raises_on_sdk_error() -> None:
+    class FakeSDKError(OpenRouterError):
+        def __init__(self) -> None:
+            self.message = "nope"
+
+    chat = FakeChat([FakeSDKError()])
+    generator = _generator(chat)
+    with pytest.raises(CardTextError):
         await generator.generate(CardRequest(recipient="Anna"))
-        await generator.aclose()
-    body = json.loads(route.calls[0].request.content)
-    assert body["reasoning"] == {"exclude": True}
-    assert body["models"][0] == "deepseek/deepseek-v4.1-flash"
+    await generator.aclose()
+
+
+async def test_generate_raises_on_no_choices() -> None:
+    chat = FakeChat([SimpleNamespace(choices=[])])
+    generator = _generator(chat)
+    with pytest.raises(CardTextError):
+        await generator.generate(CardRequest(recipient="Anna"))
+    await generator.aclose()

@@ -18,7 +18,6 @@ dependencies = [
     "safetensors>=0.4",
     "svgwrite>=1.4",
     "textual>=0.80",
-    "openai>=1.50",
     "httpx>=0.27",
     "pydantic>=2.8",
     "pydantic-settings>=2.4",
@@ -26,6 +25,7 @@ dependencies = [
     "unidecode>=1.3",
     "google-api-python-client>=2.140",
     "google-auth-oauthlib>=1.2",
+    "openrouter>=0.2",
 ]
 
 [project.scripts]

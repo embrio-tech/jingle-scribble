@@ -145,9 +145,10 @@ uv run --script scripts/make_golden.py          # parity fixtures from TF
 
 ## Change the model
 
-Set `openrouter.model` and `openrouter.fallback_models` to other OpenRouter
-model ids. Set `reasoning` is disabled in the request, so choose a model
-that answers directly.
+The text model is called with the official OpenRouter Python SDK
+(`openrouter`). Set `openrouter.model` and `openrouter.fallback_models` to
+other OpenRouter model ids. The request excludes reasoning tokens, so
+choose a model that answers directly.
 
 ## Performance
 
