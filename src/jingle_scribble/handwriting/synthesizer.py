@@ -23,10 +23,6 @@ if TYPE_CHECKING:
 DEVICES = ("auto", "cpu", "mps", "cuda")
 
 
-class HandwritingError(Exception):
-    """Raised when handwriting synthesis cannot proceed."""
-
-
 @dataclass
 class HandwritingSpec:
     """Sampling options for one synthesis call."""
@@ -42,11 +38,6 @@ class StrokeLine:
 
     coords: NDArray[np.floating]
     text: str
-
-    @property
-    def written_coords(self) -> NDArray[np.floating]:
-        """Coordinates of the written points, excluding pen-up segments."""
-        return self.coords[self.coords[:, 2] == 0, :2]
 
 
 def resolve_device(name: str) -> torch.device:
@@ -102,7 +93,7 @@ class HandwritingSynthesizer:
 
         generator = None
         if spec.seed is not None:
-            generator = torch.Generator(device="cpu")
+            generator = torch.Generator(device=self.device)
             generator.manual_seed(spec.seed)
 
         raw = sample(
@@ -110,6 +101,7 @@ class HandwritingSynthesizer:
             requests,
             prime=any(style is not None for style in styles),
             generator=generator,
+            device=self.device,
         )
         results: list[StrokeLine] = []
         for line, sample_offsets in zip(lines, raw, strict=True):
@@ -129,7 +121,6 @@ def get_synthesizer(device: str = "cpu") -> HandwritingSynthesizer:
 
 __all__ = [
     "MAX_CHAR_LEN",
-    "HandwritingError",
     "HandwritingSpec",
     "HandwritingSynthesizer",
     "StrokeLine",

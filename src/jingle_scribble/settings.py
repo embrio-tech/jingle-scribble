@@ -5,7 +5,14 @@ from __future__ import annotations
 from pathlib import Path  # noqa: TC003
 from typing import Literal
 
-from pydantic import BaseModel, Field, SecretStr, ValidationError, field_validator
+from pydantic import (
+    BaseModel,
+    Field,
+    SecretStr,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 from pydantic_settings import (
     BaseSettings,
     PydanticBaseSettingsSource,
@@ -90,6 +97,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_prefix="JINGLE_",
         env_nested_delimiter="__",
+        env_file=".env",
         extra="ignore",
         toml_file="config.toml",
     )
@@ -100,6 +108,21 @@ class Settings(BaseSettings):
     paper: PaperSettings = Field(default_factory=PaperSettings)
     handwriting: HandwritingSettings = Field(default_factory=HandwritingSettings)
     output_dir: Path | None = None
+
+    # Accept the bare ``OPENROUTER_API_KEY`` name as a convenience alias.
+    openrouter_api_key: SecretStr | None = Field(
+        default=None,
+        validation_alias="OPENROUTER_API_KEY",
+        exclude=True,
+    )
+
+    @model_validator(mode="after")
+    def _apply_api_key_alias(self) -> Settings:
+        if self.openrouter_api_key is not None:
+            key = self.openrouter_api_key.get_secret_value()
+            if key and not self.openrouter.api_key.get_secret_value():
+                self.openrouter.api_key = self.openrouter_api_key
+        return self
 
     @field_validator("output_dir")
     @classmethod
@@ -116,7 +139,19 @@ class Settings(BaseSettings):
         file_secret_settings: PydanticBaseSettingsSource,
     ) -> tuple[PydanticBaseSettingsSource, ...]:
         toml_source = TomlConfigSettingsSource(settings_cls)
-        return (init_settings, env_settings, toml_source, file_secret_settings)
+        return (init_settings, env_settings, dotenv_settings, toml_source, file_secret_settings)
+
+    @classmethod
+    def with_config_file(cls, path: Path) -> type[Settings]:
+        """Return a subclass that reads the TOML file from ``path``.
+
+        Each call creates a new subclass, so the shared ``model_config`` is not
+        changed and other instances are not affected.
+        """
+        model_config = cls.model_config.copy()
+        model_config["toml_file"] = str(path)
+        configured = type("ConfiguredSettings", (cls,), {"model_config": model_config})
+        return configured
 
     def resolved_output_dir(self) -> Path:
         """Return the output directory, creating a per-run directory if unset."""
@@ -125,10 +160,11 @@ class Settings(BaseSettings):
         return directory
 
 
-def load_settings(**overrides: object) -> Settings:
+def load_settings(config_path: Path | None = None, **overrides: object) -> Settings:
     """Load settings and convert validation failures into ``ConfigError``."""
+    settings_cls = Settings.with_config_file(config_path) if config_path is not None else Settings
     try:
-        return Settings(**overrides)  # type: ignore[arg-type]
+        return settings_cls(**overrides)  # type: ignore[arg-type]
     except ValidationError as error:
         raise ConfigError(_format_validation_error(error)) from error
 

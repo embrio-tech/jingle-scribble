@@ -34,9 +34,9 @@ class JingleScribbleApp(App[None]):
         self.install_screen(LoginScreen(), name="login")
         self.push_screen("start")
 
-    def notify_error(self, message: str) -> None:
-        """Show an error notification with a consistent style."""
-        self.notify(message, severity="error", timeout=10)
+    async def on_unmount(self) -> None:
+        """Release integration clients when the app closes."""
+        await self.services.cnc.aclose()
 
 
 __all__ = ["JingleScribbleApp"]

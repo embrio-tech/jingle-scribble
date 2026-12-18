@@ -62,7 +62,7 @@ class CardEditor(Screen[None]):
             return
         self._generate_text(self._request)
 
-    @work(exclusive=True)
+    @work(exclusive=True, group="text")
     async def _generate_text(self, request: CardRequest) -> None:
         try:
             content = await app_services(self).pipeline.generate_text(request)
@@ -75,7 +75,7 @@ class CardEditor(Screen[None]):
         """Draw the current text into SVG and GCODE in a thread worker."""
         self._draw(self._text_area.text)
 
-    @work(exclusive=True, thread=True)
+    @work(exclusive=True, thread=True, group="draw")
     def _draw(self, text: str) -> None:
         request = self._request
         try:
@@ -105,7 +105,7 @@ class CardEditor(Screen[None]):
             return
         self._send(self._gcode_path)
 
-    @work(exclusive=True)
+    @work(exclusive=True, group="send")
     async def _send(self, path: Path) -> None:
         try:
             gcode = await _read_text(path)
@@ -122,7 +122,7 @@ class CardEditor(Screen[None]):
             return
         self._save(self._row_id, self._text_area.text)
 
-    @work(exclusive=True)
+    @work(exclusive=True, group="save")
     async def _save(self, row_id: int, text: str) -> None:
         try:
             sheets = app_services(self).sheets_factory()

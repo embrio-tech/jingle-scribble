@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from collections import defaultdict
 
+from ..errors import JingleScribbleError
+
 ALPHABET: tuple[str, ...] = (
     "\x00",
     " ",
@@ -106,7 +108,7 @@ def is_supported(char: str) -> bool:
     return char in ALPHABET
 
 
-class SymbolError(ValueError):
+class SymbolError(JingleScribbleError, ValueError):
     """Raised when a line contains a character the model cannot draw."""
 
 

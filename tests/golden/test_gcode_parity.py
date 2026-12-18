@@ -10,6 +10,12 @@ from jingle_scribble.render.layout import Layout, Polyline
 
 GOLDEN = Path(__file__).resolve().parent / "sample.gcode"
 
+# Provenance: ``sample.gcode`` was produced once by the legacy
+# ``svg-to-gcode`` pipeline (CustomInterface, cutting_speed=2000,
+# movement_speed=-1, pass_depth=0) on the equivalent SVG subpaths, then
+# stored here. The legacy dependency is gone, so this fixture freezes that
+# reviewed output. It checks for regressions, not for a live legacy run.
+
 
 def _layout() -> Layout:
     first = np.array([[10, 20, 0], [15, 22, 0], [20, 20, 1], [25, 18, 0], [30, 19, 1]], float)

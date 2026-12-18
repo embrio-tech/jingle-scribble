@@ -47,14 +47,9 @@ def build_parser() -> argparse.ArgumentParser:
 
 def _load_settings(args: argparse.Namespace) -> Settings:
     overrides: dict[str, object] = {}
-    config_path = getattr(args, "config", None)
-    if config_path is not None:
-        existing = Settings.model_config.get("toml_file", "config.toml")
-        Settings.model_config["toml_file"] = str(config_path)
-        del existing
     if getattr(args, "out", None) is not None:
         overrides["output_dir"] = args.out
-    return load_settings(**overrides)
+    return load_settings(getattr(args, "config", None), **overrides)
 
 
 def run_tui(settings: Settings) -> int:
@@ -89,9 +84,10 @@ def run_tui(settings: Settings) -> int:
 def run_card(settings: Settings, args: argparse.Namespace) -> int:
     """Generate one card headless and write the files."""
     synthesizer = get_synthesizer(settings.handwriting.device)
+    generator = build_generator(settings)
     pipeline = CardPipeline(
         settings=settings,
-        generator=build_generator(settings),
+        generator=generator,
         synthesizer=synthesizer,
     )
     request = CardRequest(
@@ -102,7 +98,10 @@ def run_card(settings: Settings, args: argparse.Namespace) -> int:
     )
 
     async def _run() -> Path:
-        result = await pipeline.run(request)
+        try:
+            result = await pipeline.run(request)
+        finally:
+            await generator.aclose()
         return result.svg_path.parent
 
     output = asyncio.run(_run())

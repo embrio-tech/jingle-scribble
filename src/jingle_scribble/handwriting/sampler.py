@@ -36,25 +36,26 @@ class SampleRequest:
 
 def _prepare_inputs(
     requests: list[SampleRequest],
+    device: torch.device,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
     """Build the char tensor, char lengths, and style stroke tensor."""
     batch = len(requests)
-    x_prime = torch.zeros(batch, MAX_PRIME_STROKE_LEN, 3)
-    x_prime_len = torch.zeros(batch, dtype=torch.long)
-    chars = torch.zeros(batch, MAX_PRIME_CHAR_LEN, dtype=torch.long)
-    chars_len = torch.zeros(batch, dtype=torch.long)
+    x_prime = torch.zeros(batch, MAX_PRIME_STROKE_LEN, 3, device=device)
+    x_prime_len = torch.zeros(batch, dtype=torch.long, device=device)
+    chars = torch.zeros(batch, MAX_PRIME_CHAR_LEN, dtype=torch.long, device=device)
+    chars_len = torch.zeros(batch, dtype=torch.long, device=device)
     for row, request in enumerate(requests):
         if request.style is not None:
             style_chars = request.style.chars + " " + request.text
             encoded = encode_ascii(style_chars)
             strokes = request.style.strokes
             length = min(len(strokes), MAX_PRIME_STROKE_LEN)
-            x_prime[row, :length, :] = torch.from_numpy(strokes[:length]).float()
+            x_prime[row, :length, :] = torch.from_numpy(strokes[:length]).float().to(device)
             x_prime_len[row] = length
         else:
             encoded = encode_ascii(request.text)
         length = min(len(encoded), MAX_PRIME_CHAR_LEN)
-        chars[row, :length] = torch.tensor(encoded[:length], dtype=torch.long)
+        chars[row, :length] = torch.tensor(encoded[:length], dtype=torch.long, device=device)
         chars_len[row] = length
     return chars, chars_len, x_prime, x_prime_len
 
@@ -70,12 +71,13 @@ def _prime(  # noqa: PLR0913, PLR0917
     """Teacher-force a batch over the style strokes and return the last state."""
     batch, steps, _ = x_prime.shape
     state = zero_state(batch, attention_values.shape[1], device=x_prime.device)
-    for step in range(steps):
-        valid = (step < x_prime_len).unsqueeze(1).to(x_prime.dtype)
-        if not bool(valid.any()):
-            break
-        _, new_state, _ = model(x_prime[:, step], state, attention_values, chars_len, bias)
-        state = select_state(state, new_state, valid)
+    with torch.inference_mode():
+        for step in range(steps):
+            valid = (step < x_prime_len).unsqueeze(1).to(x_prime.dtype)
+            if not bool(valid.any()):
+                break
+            _, new_state, _ = model(x_prime[:, step], state, attention_values, chars_len, bias)
+            state = select_state(state, new_state, valid)
     return state
 
 
@@ -130,6 +132,7 @@ def sample(
     *,
     prime: bool,
     generator: torch.Generator | None = None,
+    device: torch.device | None = None,
 ) -> list[np.ndarray]:
     """Sample stroke offsets for each request.
 
@@ -138,25 +141,24 @@ def sample(
         requests: One request per line.
         prime: When True, teacher-force the style strokes before free running.
         generator: Optional torch generator for reproducible output.
+        device: Device of the model. Defaults to CPU.
 
     Returns:
         One ``[time, 3]`` float array per request, with all-zero rows removed.
     """
     if not requests:
         return []
-    chars, chars_len, x_prime, x_prime_len = _prepare_inputs(requests)
+    target = device or torch.device("cpu")
+    chars, chars_len, x_prime, x_prime_len = _prepare_inputs(requests, target)
     attention_values = torch.nn.functional.one_hot(chars, ALPHABET_SIZE).float()
-    bias = torch.tensor([request.bias for request in requests], dtype=torch.float32)
+    bias = torch.tensor([request.bias for request in requests], dtype=torch.float32, device=target)
 
-    max_text = max(len(request.text) + 1 for request in requests)
-    if prime:
-        max_text = max(max_text, int(x_prime_len.max()) + 1)
-    max_steps = STEPS_PER_CHAR * max_text
+    max_steps = STEPS_PER_CHAR * max(len(request.text) for request in requests)
 
     if prime:
         state = _prime(model, x_prime, x_prime_len, attention_values, chars_len, bias)
     else:
-        state = zero_state(len(requests), chars.shape[1], device=torch.device("cpu"))
+        state = zero_state(len(requests), chars.shape[1], device=target)
 
     samples = _free_run(model, state, attention_values, chars_len, bias, max_steps, generator)
     result: list[np.ndarray] = []

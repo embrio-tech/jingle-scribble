@@ -59,10 +59,10 @@ class CardRequest(BaseModel):
     language: Language = Language.ENGLISH
     tone: Tone = Tone.INFORMAL
 
-    @field_validator("recipient", "context")
+    @field_validator("recipient", "context", mode="before")
     @classmethod
-    def _strip(cls, value: str) -> str:
-        return value.strip()
+    def _strip(cls, value: object) -> object:
+        return value.strip() if isinstance(value, str) else value
 
 
 class CardContent(BaseModel):

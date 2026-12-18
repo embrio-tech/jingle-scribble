@@ -78,8 +78,12 @@ def test_run_card_writes_files(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) 
             svg.write_text("<svg/>", encoding="utf-8")
             return FakeResult(svg)
 
+    class FakeGenerator:
+        async def aclose(self) -> None:
+            return None
+
     monkeypatch.setattr(cli, "CardPipeline", FakePipeline)
-    monkeypatch.setattr(cli, "build_generator", lambda settings: object())
+    monkeypatch.setattr(cli, "build_generator", lambda settings: FakeGenerator())
     monkeypatch.setattr(cli, "get_synthesizer", lambda device: object())
     args = cli.build_parser().parse_args(["card", "--recipient", "Anna", "--out", str(tmp_path)])
     assert cli.run_card(Settings(output_dir=tmp_path), args) == 0

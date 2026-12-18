@@ -19,7 +19,6 @@ if TYPE_CHECKING:
 HEADER_RANGE = "A:C"
 ROW_RANGE_TEMPLATE = "A{row}:G{row}"
 SAVED_TEXT_COLUMN = "G"
-HEADER_OFFSET = 1  # The sheet has one header row above the data.
 
 COL_FIRST_NAME = 0
 COL_LAST_NAME = 1

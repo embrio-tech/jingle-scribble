@@ -39,6 +39,6 @@ bias = 0.6
 line_spacing = 1.0
 par_spacing = 0.5
 device = "cpu"            # auto, cpu, mps, or cuda
-seed = 0
+# seed = 0                 # unset for random output; set an int for repeatable strokes
 
 # output_dir = "/absolute/path/to/output"   # unset uses a per-run temp dir

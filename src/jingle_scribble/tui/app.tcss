@@ -2,10 +2,6 @@ Screen {
   align: center middle;
 }
 
-Screen.top {
-  align: center top;
-}
-
 StartBody, MenuBody, FormBody, LoginBody {
   content-align: center middle;
   width: 80;
@@ -39,12 +35,4 @@ RadioSet {
 .center {
   width: 100%;
   text-align: center;
-}
-
-.right {
-  text-align: right;
-}
-
-.mb {
-  margin-bottom: 2;
 }

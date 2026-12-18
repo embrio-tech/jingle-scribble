@@ -30,10 +30,13 @@ Copy `config.example.toml` to `config.toml` and fill in the values. Every
 value can also come from an environment variable. The environment uses the
 `JINGLE_` prefix and a double underscore for nested keys. For example
 `JINGLE_PAPER__CHARS_PER_LINE=50` and `JINGLE_OPENROUTER__API_KEY=sk-...`.
-See `.env.example`.
+The bare name `OPENROUTER_API_KEY` also sets the OpenRouter key when the
+key is not set elsewhere. A `.env` file in the working directory is loaded
+too. See `.env.example`.
 
 The settings source order is: explicit arguments, environment variables,
-`config.toml`, then defaults.
+`.env`, `config.toml`, then defaults. The `card` command loads only the
+file you pass with `--config`, if any.
 
 | Key | Meaning | Default |
 |---|---|---|

@@ -47,22 +47,6 @@ class CellState:
     w: Tensor
     phi: Tensor
 
-    def detach(self) -> CellState:
-        """Return a detached copy, without autograd history."""
-        return CellState(
-            h1=self.h1.detach(),
-            c1=self.c1.detach(),
-            h2=self.h2.detach(),
-            c2=self.c2.detach(),
-            h3=self.h3.detach(),
-            c3=self.c3.detach(),
-            alpha=self.alpha.detach(),
-            beta=self.beta.detach(),
-            kappa=self.kappa.detach(),
-            w=self.w.detach(),
-            phi=self.phi.detach(),
-        )
-
 
 def zero_state(batch_size: int, char_len: int, *, device: torch.device) -> CellState:
     """Return the all-zero initial state for a batch."""

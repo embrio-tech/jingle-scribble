@@ -4,14 +4,13 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Protocol
 
+import httpx
 from openai import APIError, AsyncOpenAI
 
 from ..errors import CardTextError
 from .prompt import build_messages
 
 if TYPE_CHECKING:
-    import httpx
-
     from ..domain import CardRequest
     from ..settings import OpenRouterSettings
 
@@ -44,14 +43,14 @@ class OpenRouterGenerator:
         )
 
     async def generate(self, request: CardRequest) -> str:
-        """Generate card text, with one regeneration on a rule violation."""
+        """Generate card text, with one retry on an empty or invalid reply."""
         first = await self._complete(request)
         if _is_valid(first, self._settings.max_words):
             return first
         second = await self._complete(request)
         if _is_valid(second, self._settings.max_words):
             return second
-        raise CardTextError("the model returned text that breaks the card rules after two attempts")
+        raise CardTextError("the model returned empty or invalid text after two attempts")
 
     async def _complete(self, request: CardRequest) -> str:
         models = [self._settings.model, *self._settings.fallback_models]
@@ -63,21 +62,20 @@ class OpenRouterGenerator:
                 temperature=self._settings.temperature,
                 extra_body={
                     "models": models,
-                    "reasoning": {"effort": "minimal", "exclude": True},
+                    "reasoning": {"exclude": True},
                 },
             )
-        except APIError as error:
+        except (APIError, httpx.HTTPError) as error:
             raise CardTextError(f"the language model request failed: {error}") from error
-        except Exception as error:
-            raise CardTextError(f"the language model request failed: {error}") from error
+        except ValueError as error:
+            raise CardTextError(
+                f"the language model returned data the client cannot parse: {error}"
+            ) from error
 
         if not response.choices:
             raise CardTextError("the language model returned no choices")
         content = response.choices[0].message.content or ""
-        text = content.strip()
-        if not text:
-            raise CardTextError("the language model returned empty text")
-        return text
+        return content.strip()
 
     async def aclose(self) -> None:
         """Close the underlying HTTP client."""

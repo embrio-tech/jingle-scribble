@@ -10,13 +10,8 @@ from textual.widgets import Button, Footer, Header, Input, Label, RadioButton, R
 from ...domain import CardRequest, Language, Tone
 from .editor import CardEditor
 
-LANGUAGE_LABELS = {
-    Language.ENGLISH: "English",
-    Language.GERMAN: "German",
-    Language.ITALIAN: "Italian",
-    Language.FRENCH: "French",
-}
-TONE_LABELS = {Tone.INFORMAL: "Informal", Tone.FORMAL: "Formal"}
+LANGUAGE_LABELS = {member: member.display_name for member in Language}
+TONE_LABELS = {member: member.display_name for member in Tone}
 
 
 class FormBody(Container):
@@ -75,17 +70,14 @@ class FormBody(Container):
     async def on_button_pressed(self, event: Button.Pressed) -> None:
         if event.button.id != "generate_card":
             return
-        request = self.build_request()
-        if not request.recipient:
-            self._notify_error("Enter a recipient before generating a card.")
+        if not self.query_one("#recipient", Input).value.strip():
+            self.notify("Enter a recipient before generating a card.", severity="error", timeout=10)
             return
+        request = self.build_request()
         editor = self.app.get_screen("editor")
         assert isinstance(editor, CardEditor)
         editor.set_request(request)
         await self.app.push_screen("editor")
-
-    def _notify_error(self, message: str) -> None:
-        self.app.notify(message, severity="error", timeout=10)
 
 
 class CardForm(Screen[None]):

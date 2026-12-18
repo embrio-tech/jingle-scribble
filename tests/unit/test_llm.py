@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+
 import httpx
 import pytest
 import respx
@@ -88,8 +90,37 @@ async def test_generate_raises_on_http_error() -> None:
 
 async def test_generate_raises_on_empty_choice() -> None:
     with respx.mock(assert_all_called=False) as mock:
-        mock.post(ENDPOINT).mock(return_value=httpx.Response(200, json=_completion("")))
+        route = mock.post(ENDPOINT)
+        route.mock(return_value=httpx.Response(200, json=_completion("")))
         generator = _generator(mock)
         with pytest.raises(CardTextError):
             await generator.generate(CardRequest(recipient="Anna"))
         await generator.aclose()
+    assert route.call_count == 2
+
+
+async def test_generate_retries_empty_then_succeeds() -> None:
+    with respx.mock(assert_all_called=False) as mock:
+        route = mock.post(ENDPOINT)
+        route.side_effect = [
+            httpx.Response(200, json=_completion("")),
+            httpx.Response(200, json=_completion("Merry Christmas")),
+        ]
+        generator = _generator(mock)
+        text = await generator.generate(CardRequest(recipient="Anna"))
+        await generator.aclose()
+    assert text == "Merry Christmas"
+    assert route.call_count == 2
+
+
+async def test_request_excludes_reasoning() -> None:
+    with respx.mock(assert_all_called=False) as mock:
+        route = mock.post(ENDPOINT).mock(
+            return_value=httpx.Response(200, json=_completion("Hello"))
+        )
+        generator = _generator(mock)
+        await generator.generate(CardRequest(recipient="Anna"))
+        await generator.aclose()
+    body = json.loads(route.calls[0].request.content)
+    assert body["reasoning"] == {"exclude": True}
+    assert body["models"][0] == "deepseek/deepseek-v4.1-flash"
