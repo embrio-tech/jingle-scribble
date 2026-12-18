@@ -128,9 +128,14 @@ The handwriting model is a PyTorch port of the TF 1.15 `LSTMAttentionCell`.
 The weights are converted once and committed as `safetensors` under the
 package `handwriting/assets` directory.
 
+The committed weights match the upstream checkpoint `model-17900` from
+`sjvasquez/handwriting-synthesis`. See `NOTICE` for the source URL and the
+checkpoint data sha256.
+
 ## Convert the weights
 
-The conversion scripts use `uv` script dependencies.
+The conversion scripts use `uv` script dependencies. Download the upstream
+`checkpoints/model-17900.*` files into `handwriting/checkpoints` first.
 
 ```bash
 uv run --script scripts/convert_checkpoint.py   # TF checkpoint to safetensors

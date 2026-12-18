@@ -4,6 +4,21 @@ Copyright (C) 2023 EMBRIO.tech
 This project includes the handwriting synthesis model from
 sjvasquez/handwriting-synthesis, which is distributed under the MIT License.
 
+Model source and provenance:
+
+- Repository: https://github.com/sjvasquez/handwriting-synthesis
+- Checkpoint: checkpoints/model-17900 (the repository has one checkpoint)
+- Checkpoint data sha256:
+  046f30989097e75968b5f37ef98f25ba096d7a6e418d25c5481a648970929889
+- Styles: styles/style-0-{chars,strokes}.npy to style-12-{chars,strokes}.npy
+
+The package asset model.safetensors is a converted copy of this checkpoint.
+The conversion keeps every tensor value, so the copy is bit-exact.
+
+To update the weights, download the checkpoint from the repository. Run
+scripts/convert_checkpoint.py. Run scripts/make_golden.py again. Then run
+the tests.
+
     MIT License
 
     Copyright (c) 2018 Sean Vasquez
