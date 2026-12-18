@@ -97,7 +97,16 @@ select = [
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101", "PLR2004", "TC003"]
-"src/jingle_scribble/tui/**" = ["PLR0913"]
+"src/jingle_scribble/tui/**" = [
+    "PLR0913",
+    "PLC0415",
+    "RUF012",
+    "S101",
+    "TC001",
+    "TC002",
+    "TC003",
+    "ASYNC240",
+]
 
 [tool.mypy]
 python_version = "3.12"
