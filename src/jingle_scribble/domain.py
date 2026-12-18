@@ -79,4 +79,15 @@ class CardContent(BaseModel):
         return len(self.text.split())
 
 
-__all__ = ["CardContent", "CardRequest", "Language", "Tone"]
+class PaperSpec(BaseModel):
+    """Paper and layout dimensions in millimeters."""
+
+    width: float = 105.0
+    height: float = 140.0
+    margin: float = 16.0
+    chars_per_line: int = 50
+    line_spacing: float = 1.0
+    par_spacing: float = 0.5
+
+
+__all__ = ["CardContent", "CardRequest", "Language", "PaperSpec", "Tone"]

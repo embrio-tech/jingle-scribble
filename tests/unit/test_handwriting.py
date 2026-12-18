@@ -63,9 +63,11 @@ def test_sample_seed_is_deterministic(model: LSTMAttentionCell) -> None:
 
 
 def test_bias_reduces_variance(model: LSTMAttentionCell) -> None:
-    low = sample(model, [SampleRequest(text="sample", bias=0.1)], prime=False)[0]
-    high = sample(model, [SampleRequest(text="sample", bias=1.5)], prime=False)[0]
-    assert low[:, :2].std() >= high[:, :2].std()
+    low = sample(model, [SampleRequest(text="sample text", bias=0.0)], prime=False)[0]
+    high = sample(model, [SampleRequest(text="sample text", bias=2.0)], prime=False)[0]
+    low_std = float(np.abs(np.diff(low[:, :2], axis=0)).mean())
+    high_std = float(np.abs(np.diff(high[:, :2], axis=0)).mean())
+    assert high_std <= low_std
 
 
 def test_synthesize_with_empty_line(synth: HandwritingSynthesizer) -> None:

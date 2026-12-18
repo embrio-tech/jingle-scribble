@@ -27,3 +27,7 @@ htmlcov/
 out/
 *.gcode
 *.svg
+
+# keep golden test fixtures
+!tests/golden/*.gcode
+!tests/golden/*.svg
