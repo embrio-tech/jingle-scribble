@@ -62,6 +62,18 @@ def test_main_config_error(
     assert "Invalid configuration" in capsys.readouterr().err
 
 
+def test_run_app_starts_tui(monkeypatch: pytest.MonkeyPatch) -> None:
+    called: list[str] = []
+
+    def fake_run_tui(settings: Settings) -> int:
+        called.append(settings.openrouter.model)
+        return 0
+
+    monkeypatch.setattr(cli, "run_tui", fake_run_tui)
+    assert cli.run_app() == 0
+    assert called
+
+
 def test_run_card_writes_files(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     class FakeResult:
         def __init__(self, svg_path: Path) -> None:

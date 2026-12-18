@@ -94,7 +94,8 @@ real TOML file. Change each old key as in this table.
 ## Run
 
 ```bash
-uv run jingle-scribble          # the text interface
+uv run jingle-scribble-tui      # start the text interface
+uv run jingle-scribble          # same as above, no subcommand
 uv run jingle-scribble card --recipient "Anna" --context "A friend" --out out
 uv run jingle-scribble doctor   # check the config and the assets
 ```

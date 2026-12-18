@@ -139,7 +139,7 @@ def run_doctor(settings: Settings) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Entry point for the console script."""
+    """Entry point for the ``jingle-scribble`` console script."""
     parser = build_parser()
     args = parser.parse_args(argv)
     try:
@@ -154,6 +154,24 @@ def main(argv: list[str] | None = None) -> int:
             return run_card(settings, args)
         if command == "doctor":
             return run_doctor(settings)
+        return run_tui(settings)
+    except JingleScribbleError as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 1
+
+
+def run_app() -> int:
+    """Start the text interface directly.
+
+    This is the entry point for the ``jingle-scribble-tui`` console script,
+    so ``uv run jingle-scribble-tui`` opens the app without a subcommand.
+    """
+    try:
+        settings = _load_settings(build_parser().parse_args([]))
+    except ConfigError as error:
+        print(str(error), file=sys.stderr)
+        return 2
+    try:
         return run_tui(settings)
     except JingleScribbleError as error:
         print(f"error: {error}", file=sys.stderr)

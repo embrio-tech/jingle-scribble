@@ -30,6 +30,7 @@ dependencies = [
 
 [project.scripts]
 jingle-scribble = "jingle_scribble.cli:main"
+jingle-scribble-tui = "jingle_scribble.cli:run_app"
 
 [dependency-groups]
 dev = [
