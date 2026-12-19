@@ -32,12 +32,19 @@ class StartBody(Container):
 class StartScreen(Screen[None]):
     """The landing screen."""
 
-    BINDINGS = [("enter", "go_to_menu", "Continue")]
+    BINDINGS = [
+        ("enter", "start", "Start"),
+        ("q", "quit_app", "Quit"),
+    ]
 
     def compose(self) -> ComposeResult:
         yield Header()
         yield StartBody(Static(LANDING_TEXT, classes="center"))
         yield Footer()
 
-    def action_go_to_menu(self) -> None:
+    def action_start(self) -> None:
         self.app.switch_screen("menu")
+
+    def action_quit_app(self) -> None:
+        """Quit the application."""
+        self.app.exit()

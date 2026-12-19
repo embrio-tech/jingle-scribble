@@ -1,0 +1,213 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+from textual.widgets import Button, Input, Select
+
+from jingle_scribble.tui.app import JingleScribbleApp
+from jingle_scribble.tui.screens.menu import MenuScreen
+from jingle_scribble.tui.screens.settings import SettingsBody, SettingsScreen
+
+from .helpers import build_runtime
+
+
+async def _open_settings(pilot) -> None:  # type: ignore[no-untyped-def]
+    await pilot.press("enter")
+    await pilot.pause()
+    await pilot.click("#settings")
+    await pilot.pause()
+
+
+def _body(app: JingleScribbleApp) -> SettingsBody:
+    screen = app.screen
+    assert isinstance(screen, SettingsScreen)
+    return screen.query_one(SettingsBody)
+
+
+def _screen(app: JingleScribbleApp) -> SettingsScreen:
+    screen = app.screen
+    assert isinstance(screen, SettingsScreen)
+    return screen
+
+
+async def test_prefill_from_defaults(tmp_path: Path) -> None:
+    runtime, _, _ = build_runtime(tmp_path)
+    app = JingleScribbleApp(runtime)
+    async with app.run_test() as pilot:
+        await _open_settings(pilot)
+        body = _body(app)
+        assert body.query_one("#openrouter-model", Input).value == "deepseek/deepseek-v4.1-flash"
+        assert body.query_one("#paper-chars_per_line", Input).value == "50"
+        assert body.query_one("#handwriting-device", Select).value == "cpu"
+
+
+async def test_prefill_migrates_legacy_spacing(tmp_path: Path) -> None:
+    runtime, _, _ = build_runtime(tmp_path)
+    runtime.config_store.save({"handwriting": {"line_spacing": 1.6, "par_spacing": 0.4}})
+    app = JingleScribbleApp(runtime)
+    async with app.run_test() as pilot:
+        await _open_settings(pilot)
+        body = _body(app)
+        assert body.query_one("#layout-line_spacing", Input).value == "1.6"
+        assert body.query_one("#layout-par_spacing", Input).value == "0.4"
+
+
+async def test_save_writes_file_and_reloads(tmp_path: Path) -> None:
+    runtime, _, _ = build_runtime(tmp_path)
+    app = JingleScribbleApp(runtime)
+    async with app.run_test() as pilot:
+        await _open_settings(pilot)
+        body = _body(app)
+        body.query_one("#paper-width", Input).value = "120"
+        _screen(app).action_save()
+        for _ in range(6):
+            await pilot.pause()
+        assert runtime.config_store.path.exists()
+        assert runtime.settings.paper.width == 120
+        assert isinstance(app.screen, MenuScreen)
+
+
+async def test_save_api_key_enables_improve(tmp_path: Path) -> None:
+    runtime, _, _ = build_runtime(tmp_path)
+    app = JingleScribbleApp(runtime)
+    async with app.run_test() as pilot:
+        await _open_settings(pilot)
+        body = _body(app)
+        body.query_one("#openrouter-api_key", Input).value = "sk-test"
+        _screen(app).action_save()
+        for _ in range(6):
+            await pilot.pause()
+        assert runtime.settings.openrouter.enabled is True
+
+
+async def test_invalid_value_shows_error_and_writes_nothing(tmp_path: Path) -> None:
+    runtime, _, _ = build_runtime(tmp_path)
+    app = JingleScribbleApp(runtime)
+    async with app.run_test() as pilot:
+        await _open_settings(pilot)
+        body = _body(app)
+        body.query_one("#paper-chars_per_line", Input).value = "999"
+        _screen(app).action_save()
+        for _ in range(4):
+            await pilot.pause()
+        assert not runtime.config_store.path.exists()
+        assert isinstance(app.screen, SettingsScreen)
+
+
+async def test_unknown_keys_are_kept(tmp_path: Path) -> None:
+    runtime, _, _ = build_runtime(tmp_path)
+    seed: dict[str, object] = {"custom": {"keep": "me"}, "paper": {"width": 100.0}}
+    runtime.config_store.save(seed)
+    app = JingleScribbleApp(runtime)
+    async with app.run_test() as pilot:
+        await _open_settings(pilot)
+        body = _body(app)
+        body.query_one("#paper-width", Input).value = "130"
+        _screen(app).action_save()
+        for _ in range(6):
+            await pilot.pause()
+        saved = runtime.config_store.load()
+        assert saved["custom"] == {"keep": "me"}
+        paper = saved["paper"]
+        assert isinstance(paper, dict)
+        assert paper["width"] == 130
+
+
+async def test_env_banner_shown(tmp_path: Path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    monkeypatch.setenv("JINGLE_PAPER__WIDTH", "111")
+    runtime, _, _ = build_runtime(tmp_path)
+    app = JingleScribbleApp(runtime)
+    async with app.run_test() as pilot:
+        await _open_settings(pilot)
+        banner = _body(app).query_one("#env-banner")
+        assert banner.display is True
+
+
+async def test_cancel_discards(tmp_path: Path) -> None:
+    runtime, _, _ = build_runtime(tmp_path)
+    app = JingleScribbleApp(runtime)
+    async with app.run_test() as pilot:
+        await _open_settings(pilot)
+        body = _body(app)
+        body.query_one("#paper-width", Input).value = "130"
+        _screen(app).action_cancel()
+        await pilot.pause()
+        assert not runtime.config_store.path.exists()
+        assert isinstance(app.screen, MenuScreen)
+
+
+async def test_save_button_click(tmp_path: Path) -> None:
+    runtime, _, _ = build_runtime(tmp_path)
+    app = JingleScribbleApp(runtime)
+    async with app.run_test(size=(120, 60)) as pilot:
+        await _open_settings(pilot)
+        _body(app).query_one("#paper-width", Input).value = "120"
+        await pilot.click("#save")
+        for _ in range(6):
+            await pilot.pause()
+        assert runtime.config_store.path.exists()
+        assert runtime.settings.paper.width == 120
+        assert isinstance(app.screen, MenuScreen)
+
+
+async def test_cancel_button_click(tmp_path: Path) -> None:
+    runtime, _, _ = build_runtime(tmp_path)
+    app = JingleScribbleApp(runtime)
+    async with app.run_test(size=(120, 60)) as pilot:
+        await _open_settings(pilot)
+        _body(app).query_one("#paper-width", Input).value = "130"
+        await pilot.click("#cancel")
+        await pilot.pause()
+        assert not runtime.config_store.path.exists()
+        assert isinstance(app.screen, MenuScreen)
+
+
+async def test_enter_in_input_saves(tmp_path: Path) -> None:
+    runtime, _, _ = build_runtime(tmp_path)
+    app = JingleScribbleApp(runtime)
+    async with app.run_test() as pilot:
+        await _open_settings(pilot)
+        field = _body(app).query_one("#paper-width", Input)
+        field.focus()
+        field.value = "120"
+        await pilot.press("enter")
+        for _ in range(6):
+            await pilot.pause()
+        assert runtime.settings.paper.width == 120
+        assert isinstance(app.screen, MenuScreen)
+
+
+async def test_first_input_focused_on_open(tmp_path: Path) -> None:
+    runtime, _, _ = build_runtime(tmp_path)
+    app = JingleScribbleApp(runtime)
+    async with app.run_test() as pilot:
+        await _open_settings(pilot)
+        assert app.focused is _body(app).query_one("#openrouter-api_key", Input)
+
+
+async def test_cancel_then_reenter_shows_stored_values(tmp_path: Path) -> None:
+    runtime, _, _ = build_runtime(tmp_path)
+    app = JingleScribbleApp(runtime)
+    async with app.run_test() as pilot:
+        await _open_settings(pilot)
+        _body(app).query_one("#paper-width", Input).value = "130"
+        await pilot.press("escape")
+        await pilot.pause()
+        await pilot.click("#settings")
+        await pilot.pause()
+        assert _body(app).query_one("#paper-width", Input).value != "130"
+
+
+async def test_arrows_move_between_buttons(tmp_path: Path) -> None:
+    runtime, _, _ = build_runtime(tmp_path)
+    app = JingleScribbleApp(runtime)
+    async with app.run_test(size=(120, 60)) as pilot:
+        await _open_settings(pilot)
+        _screen(app).query_one("#save", Button).focus()
+        await pilot.pause()
+        await pilot.press("right")
+        await pilot.pause()
+        assert getattr(app.focused, "id", None) == "cancel"
+        await pilot.press("left")
+        await pilot.pause()
+        assert getattr(app.focused, "id", None) == "save"

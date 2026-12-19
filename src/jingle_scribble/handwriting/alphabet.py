@@ -88,7 +88,6 @@ ALPHABET: tuple[str, ...] = (
 
 ALPHABET_SIZE = len(ALPHABET)
 MAX_CHAR_LEN = 75
-MAX_STROKE_LEN = 1200
 
 ALPHA_TO_NUM: dict[str, int] = defaultdict(int)
 for _index, _char in enumerate(ALPHABET):

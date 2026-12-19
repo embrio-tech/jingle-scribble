@@ -21,10 +21,8 @@ dependencies = [
     "httpx>=0.27",
     "pydantic>=2.8",
     "pydantic-settings>=2.4",
-    "platformdirs>=4.2",
+    "tomli-w>=1.0",
     "unidecode>=1.3",
-    "google-api-python-client>=2.140",
-    "google-auth-oauthlib>=1.2",
     "openrouter>=0.2",
 ]
 
@@ -84,8 +82,10 @@ select = [
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101", "PLR2004", "TC003"]
+"src/jingle_scribble/runtime.py" = ["PLC0415"]
 "src/jingle_scribble/tui/**" = [
     "PLR0913",
+    "PLR0915",
     "PLC0415",
     "RUF012",
     "S101",
@@ -102,12 +102,8 @@ files = ["src", "tests"]
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
-module = ["svgwrite.*", "googleapiclient.*", "google_auth_oauthlib.*", "google.auth.*", "google.oauth2.*", "unidecode.*", "scipy.*"]
+module = ["svgwrite.*", "unidecode.*", "scipy.*"]
 ignore_missing_imports = true
-
-[[tool.mypy.overrides]]
-module = ["jingle_scribble.integrations.google_auth"]
-disable_error_code = ["no-untyped-call", "no-any-return"]
 
 [tool.pytest.ini_options]
 addopts = "--strict-markers --strict-config --cov=jingle_scribble --cov-report=term-missing --cov-fail-under=85"

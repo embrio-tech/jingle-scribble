@@ -8,27 +8,30 @@ from openrouter import OpenRouter
 from openrouter.errors import OpenRouterError
 
 from ..errors import CardTextError
-from .prompt import build_messages
+from .prompt import build_improve_messages
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
     from openrouter.components.chatmessages import ChatMessagesTypedDict
 
-    from ..domain import CardRequest
     from ..settings import OpenRouterSettings
 
 
-class TextGenerator(Protocol):
-    """Protocol for a card text generator."""
+class TextImprover(Protocol):
+    """Protocol for a card text improver."""
 
-    async def generate(self, request: CardRequest) -> str:
-        """Generate card text for a request."""
+    async def improve(self, text: str) -> str:
+        """Return an improved version of ``text``."""
+        ...
+
+    async def aclose(self) -> None:
+        """Release any resources held by the improver."""
         ...
 
 
-class OpenRouterGenerator:
-    """Generate card text with a model served by OpenRouter."""
+class OpenRouterImprover:
+    """Improve card text with a model served by OpenRouter."""
 
     def __init__(self, settings: OpenRouterSettings) -> None:
         self._settings = settings
@@ -37,22 +40,28 @@ class OpenRouterGenerator:
             timeout_ms=int(settings.timeout * 1000),
         )
 
-    async def generate(self, request: CardRequest) -> str:
-        """Generate card text, with one retry on an empty or invalid reply."""
-        first = await self._complete(request)
-        if _is_valid(first, self._settings.max_words):
+    async def improve(self, text: str) -> str:
+        """Improve card text, with one retry on an empty or invalid reply."""
+        stripped = text.strip()
+        if not stripped:
+            raise CardTextError("there is no text to improve")
+        max_words = max(self._settings.max_words, len(stripped.split()))
+        first = await self._complete(stripped, max_words)
+        if _is_valid(first, max_words):
             return first
-        second = await self._complete(request)
-        if _is_valid(second, self._settings.max_words):
+        second = await self._complete(stripped, max_words)
+        if _is_valid(second, max_words):
             return second
         raise CardTextError("the model returned empty or invalid text after two attempts")
 
-    async def _complete(self, request: CardRequest) -> str:
+    async def _complete(self, text: str, max_words: int) -> str:
         try:
             response = await self._client.chat.send_async(
                 model=self._settings.model,
                 models=[self._settings.model, *self._settings.fallback_models],
-                messages=cast("Iterable[ChatMessagesTypedDict]", build_messages(request)),
+                messages=cast(
+                    "Iterable[ChatMessagesTypedDict]", build_improve_messages(text, max_words)
+                ),
                 max_tokens=self._settings.max_tokens,
                 temperature=self._settings.temperature,
                 reasoning={"exclude": True},
@@ -69,6 +78,13 @@ class OpenRouterGenerator:
     async def aclose(self) -> None:
         """Close the OpenRouter client."""
         await self._client.__aexit__(None, None, None)  # type: ignore[no-untyped-call]
+
+
+def build_improver(settings: OpenRouterSettings) -> TextImprover | None:
+    """Build the default improver, or None when no API key is configured."""
+    if not settings.enabled:
+        return None
+    return OpenRouterImprover(settings)
 
 
 def _is_valid(text: str, max_words: int) -> bool:

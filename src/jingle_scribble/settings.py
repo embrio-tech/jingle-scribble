@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path  # noqa: TC003
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import (
     BaseModel,
@@ -20,11 +21,44 @@ from pydantic_settings import (
     TomlConfigSettingsSource,
 )
 
+from .domain import PaperSpec
 from .errors import ConfigError
-from .paths import default_output_dir
+from .handwriting.styles import MAX_STYLE
+from .paths import config_path, output_dir
+from .render.layout import Align
 
-MAX_CHARS_PER_LINE = 75
-MAX_STYLE = 12
+ENV_PREFIX = "JINGLE_"
+API_KEY_ALIAS = "OPENROUTER_API_KEY"
+LEGACY_SPACING_KEYS = ("line_spacing", "par_spacing")
+
+
+def migrate_legacy_spacing(data: Any) -> Any:
+    """Move legacy ``handwriting`` spacing keys into ``layout``."""
+    if not isinstance(data, dict):
+        return data
+    handwriting = data.get("handwriting")
+    if not isinstance(handwriting, dict):
+        return data
+    layout = data.get("layout")
+    if isinstance(layout, BaseModel):
+        layout_data = layout.model_dump()
+    elif isinstance(layout, dict):
+        layout_data = dict(layout)
+    else:
+        layout_data = {}
+    moved = False
+    for key in LEGACY_SPACING_KEYS:
+        if key in handwriting:
+            layout_data.setdefault(key, handwriting[key])
+            moved = True
+    if not moved:
+        return data
+    updated = dict(data)
+    updated["layout"] = layout_data
+    updated["handwriting"] = {
+        key: value for key, value in handwriting.items() if key not in LEGACY_SPACING_KEYS
+    }
+    return updated
 
 
 class OpenRouterSettings(BaseModel):
@@ -43,17 +77,10 @@ class OpenRouterSettings(BaseModel):
     timeout: float = Field(default=60.0, gt=0.0)
     max_words: int = Field(default=160, ge=20, le=400)
 
-
-class GoogleSettings(BaseModel):
-    """Settings for Google OAuth and Sheets."""
-
-    client_id: str = ""
-    client_secret: SecretStr = SecretStr("")
-    spreadsheet_id: str = ""
-    callback_port: int = Field(default=10530, ge=1024, le=65535)
-    scopes: list[str] = Field(
-        default_factory=lambda: ["https://www.googleapis.com/auth/spreadsheets"]
-    )
+    @property
+    def enabled(self) -> bool:
+        """Return True when an API key is configured."""
+        return bool(self.api_key.get_secret_value())
 
 
 class CncSettings(BaseModel):
@@ -65,24 +92,29 @@ class CncSettings(BaseModel):
     timeout: float = Field(default=30.0, gt=0.0)
 
 
-class PaperSettings(BaseModel):
-    """Physical paper and layout settings in millimeters."""
-
-    width: float = Field(default=105.0, gt=0.0)
-    height: float = Field(default=140.0, gt=0.0)
-    margin: float = Field(default=16.0, ge=0.0)
-    chars_per_line: int = Field(default=50, ge=1, le=MAX_CHARS_PER_LINE)
-
-
 class HandwritingSettings(BaseModel):
     """Handwriting synthesis settings."""
 
     style: int = Field(default=5, ge=0, le=MAX_STYLE)
     bias: float = Field(default=0.6, ge=0.0, le=5.0)
-    line_spacing: float = Field(default=1.0, gt=0.0)
-    par_spacing: float = Field(default=0.5, gt=0.0)
     device: Literal["auto", "cpu", "mps", "cuda"] = "cpu"
     seed: int | None = None
+
+
+class LayoutSettings(BaseModel):
+    """Alignment and vertical spacing settings for the layout engine."""
+
+    align: Align = Align.LEFT
+    line_spacing: float = Field(default=1.0, gt=0.0)
+    par_spacing: float = Field(default=0.5, gt=0.0)
+
+
+class PlotterSettings(BaseModel):
+    """GCODE profile settings. The defaults reproduce the legacy output."""
+
+    draw_speed: int = Field(default=2000, ge=1)
+    pen_up: str = "G0 Z0;"
+    pen_down: str = "G0 Z5;"
 
 
 class Settings(BaseSettings):
@@ -91,30 +123,35 @@ class Settings(BaseSettings):
     The source order is: explicit arguments, environment variables, the TOML
     file, then defaults. The environment uses the ``JINGLE_`` prefix and a
     double underscore for nested fields. ``OPENROUTER_API_KEY`` is an alias for
-    the OpenRouter key.
+    the OpenRouter key. The TOML file path is ``~/.jingle-scribble/config.toml``
+    unless ``JINGLE_HOME`` or an explicit override changes it.
     """
 
     model_config = SettingsConfigDict(
-        env_prefix="JINGLE_",
+        env_prefix=ENV_PREFIX,
         env_nested_delimiter="__",
-        env_file=".env",
         extra="ignore",
-        toml_file="config.toml",
     )
 
     openrouter: OpenRouterSettings = Field(default_factory=OpenRouterSettings)
-    google: GoogleSettings = Field(default_factory=GoogleSettings)
     cnc: CncSettings = Field(default_factory=CncSettings)
-    paper: PaperSettings = Field(default_factory=PaperSettings)
+    paper: PaperSpec = Field(default_factory=PaperSpec)
     handwriting: HandwritingSettings = Field(default_factory=HandwritingSettings)
+    layout: LayoutSettings = Field(default_factory=LayoutSettings)
+    plotter: PlotterSettings = Field(default_factory=PlotterSettings)
     output_dir: Path | None = None
 
     # Accept the bare ``OPENROUTER_API_KEY`` name as a convenience alias.
     openrouter_api_key: SecretStr | None = Field(
         default=None,
-        validation_alias="OPENROUTER_API_KEY",
+        validation_alias=API_KEY_ALIAS,
         exclude=True,
     )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _migrate_legacy_spacing(cls, data: Any) -> Any:
+        return migrate_legacy_spacing(data)
 
     @model_validator(mode="after")
     def _apply_api_key_alias(self) -> Settings:
@@ -139,7 +176,7 @@ class Settings(BaseSettings):
         file_secret_settings: PydanticBaseSettingsSource,
     ) -> tuple[PydanticBaseSettingsSource, ...]:
         toml_source = TomlConfigSettingsSource(settings_cls)
-        return (init_settings, env_settings, dotenv_settings, toml_source, file_secret_settings)
+        return (init_settings, env_settings, toml_source, file_secret_settings)
 
     @classmethod
     def with_config_file(cls, path: Path) -> type[Settings]:
@@ -154,19 +191,43 @@ class Settings(BaseSettings):
         return configured
 
     def resolved_output_dir(self) -> Path:
-        """Return the output directory, creating a per-run directory if unset."""
-        directory = self.output_dir or default_output_dir()
+        """Return the output directory, creating it when it is absent."""
+        directory = self.output_dir or output_dir()
         directory.mkdir(parents=True, exist_ok=True)
         return directory
 
 
-def load_settings(config_path: Path | None = None, **overrides: object) -> Settings:
-    """Load settings and convert validation failures into ``ConfigError``."""
-    settings_cls = Settings.with_config_file(config_path) if config_path is not None else Settings
+def load_settings(config_path_override: Path | None = None, **overrides: object) -> Settings:
+    """Load settings and convert validation failures into ``ConfigError``.
+
+    The TOML path is resolved at call time so ``JINGLE_HOME`` is honored.
+    """
+    settings_cls = Settings.with_config_file(config_path_override or config_path())
     try:
         return settings_cls(**overrides)  # type: ignore[arg-type]
     except ValidationError as error:
         raise ConfigError(_format_validation_error(error)) from error
+
+
+def validate_config(data: dict[str, object]) -> Settings:
+    """Validate a merged configuration mapping and return the settings.
+
+    The settings screen uses this before it writes the file. A validation
+    failure becomes a ``ConfigError`` with the field paths.
+    """
+    try:
+        return Settings(**data)  # type: ignore[arg-type]
+    except ValidationError as error:
+        raise ConfigError(_format_validation_error(error)) from error
+
+
+def env_overrides() -> list[str]:
+    """Return the names of the environment variables that override the file."""
+    names: list[str] = []
+    for name in os.environ:
+        if name == API_KEY_ALIAS or (name.startswith(ENV_PREFIX) and name != "JINGLE_HOME"):
+            names.append(name)
+    return sorted(names)
 
 
 def _format_validation_error(error: ValidationError) -> str:

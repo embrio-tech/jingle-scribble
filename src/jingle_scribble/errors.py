@@ -11,6 +11,10 @@ class ConfigError(JingleScribbleError):
     """A required setting is missing or out of range."""
 
 
+class StateError(JingleScribbleError):
+    """Reading or writing local state failed."""
+
+
 class CardTextError(JingleScribbleError):
     """The language model did not return usable card text."""
 
@@ -24,4 +28,4 @@ class HandwritingError(JingleScribbleError):
 
 
 class IntegrationError(JingleScribbleError):
-    """A remote integration (Google, CNC) failed."""
+    """A remote integration (CNC) failed."""

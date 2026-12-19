@@ -1,38 +1,44 @@
-"""Filesystem locations for tokens, cache, and output."""
+"""Filesystem locations for configuration, draft, and output."""
 
 from __future__ import annotations
 
-import tempfile
+import os
 from pathlib import Path
 
-import platformdirs
-
-APP_NAME = "jingle-scribble"
-APP_AUTHOR = "embrio-tech"
+HOME_ENV_VAR = "JINGLE_HOME"
+HOME_DIR_NAME = ".jingle-scribble"
 
 
-def user_data_dir() -> Path:
-    """Return the platform user data directory for the application."""
-    return Path(platformdirs.user_data_dir(APP_NAME, APP_AUTHOR))
+def home_dir() -> Path:
+    """Return the application home directory.
+
+    The ``JINGLE_HOME`` environment variable wins when it is set. Otherwise
+    the home directory is ``~/.jingle-scribble``.
+    """
+    override = os.environ.get(HOME_ENV_VAR)
+    if override:
+        return Path(override).expanduser()
+    return Path.home() / HOME_DIR_NAME
 
 
-def user_cache_dir() -> Path:
-    """Return the platform user cache directory for the application."""
-    return Path(platformdirs.user_cache_dir(APP_NAME, APP_AUTHOR))
+def config_path() -> Path:
+    """Return the path of the configuration file."""
+    return home_dir() / "config.toml"
 
 
-def token_path() -> Path:
-    """Return the path of the stored Google OAuth token file."""
-    return user_data_dir() / "google-token.json"
+def draft_path() -> Path:
+    """Return the path of the saved draft file."""
+    return home_dir() / "draft.txt"
 
 
-def default_output_dir() -> Path:
-    """Return a per-run temporary directory for generated cards."""
-    return Path(tempfile.mkdtemp(prefix="jingle-scribble-"))
+def output_dir() -> Path:
+    """Return the directory for generated cards."""
+    return home_dir() / "output"
 
 
-def ensure_user_data_dir() -> Path:
-    """Create the user data directory when it is absent and return it."""
-    directory = user_data_dir()
+def ensure_home() -> Path:
+    """Create the home directory when it is absent and return it."""
+    directory = home_dir()
     directory.mkdir(parents=True, exist_ok=True)
+    directory.chmod(0o700)
     return directory

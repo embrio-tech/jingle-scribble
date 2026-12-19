@@ -2,56 +2,75 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-import numpy as np
 import svgwrite
 
-from .layout import Layout, Polyline
-
 if TYPE_CHECKING:
-    from numpy.typing import NDArray
+    from collections.abc import Sequence
+
+    from .geometry import Layout, PenStroke
 
 
-def _path_data(points: NDArray[np.floating]) -> str:
-    """Build the SVG path data string for one polyline."""
-    array = np.asarray(points)
-    parts = ["M0,0 "]
-    prev_eos = 1.0
-    for x, y, eos in array:
-        command = "M" if prev_eos == 1.0 else "L"
-        parts.append(f"{command}{x},{y} ")
-        prev_eos = eos
+@dataclass(frozen=True)
+class SvgStyle:
+    """Every SVG presentation value in one place."""
+
+    stroke_width: float = 0.2
+    color: str = "black"
+    background: str = "white"
+    linecap: str = "round"
+
+
+DEFAULT_STYLE = SvgStyle()
+
+
+def _path_data(strokes: Sequence[PenStroke]) -> str:
+    """Build the path data for one line: one ``M`` start per stroke."""
+    parts: list[str] = []
+    for stroke in strokes:
+        points = stroke.points
+        if points.shape[0] == 0:
+            continue
+        parts.append(f"M{points[0, 0]},{points[0, 1]} ")
+        for x, y in points[1:, :2]:
+            parts.append(f"L{x},{y} ")
     return "".join(parts)
 
 
-def render_svg(layout: Layout, background: str = "white") -> str:
-    """Render a layout to an SVG string."""
-    if not layout.polylines:
-        drawing = svgwrite.Drawing()
-        drawing.viewbox(width=layout.width, height=layout.height)
-        drawing.add(
-            drawing.rect(insert=(0, 0), size=(layout.width, layout.height), fill=background)
-        )
-        return str(drawing.tostring())
-
+def render_svg(layout: Layout, style: SvgStyle = DEFAULT_STYLE) -> str:
+    """Render a layout to an SVG string. An empty layout draws no paths."""
     drawing = svgwrite.Drawing()
     drawing.viewbox(width=layout.width, height=layout.height)
-    drawing.add(drawing.rect(insert=(0, 0), size=(layout.width, layout.height), fill=background))
-    for polyline in layout.polylines:
-        path = svgwrite.path.Path(_path_data(polyline.points))
-        path = path.stroke(color="black", width=polyline.stroke_width, linecap="round").fill("none")
+    drawing.add(
+        drawing.rect(
+            insert=(0, 0),
+            size=(layout.width, layout.height),
+            fill=style.background,
+        )
+    )
+    for line in layout.lines:
+        data = _path_data(line.strokes)
+        if not data:
+            continue
+        path = svgwrite.path.Path(data)
+        path = path.stroke(
+            color=style.color,
+            width=style.stroke_width,
+            linecap=style.linecap,
+        ).fill("none")
         drawing.add(path)
     return str(drawing.tostring())
 
 
-def write_svg(layout: Layout, path: Path, background: str = "white") -> Path:
+def write_svg(layout: Layout, path: Path, style: SvgStyle = DEFAULT_STYLE) -> Path:
     """Render a layout and write the SVG to a file. Returns the path."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(render_svg(layout, background=background), encoding="utf-8")
+    path.write_text(render_svg(layout, style), encoding="utf-8")
     return path
 
 
-__all__ = ["Polyline", "render_svg", "write_svg"]
+__all__ = ["DEFAULT_STYLE", "SvgStyle", "render_svg", "write_svg"]

@@ -1,26 +1,11 @@
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
 import pytest
 
 from jingle_scribble.errors import ConfigError
-from jingle_scribble.settings import Settings, load_settings
-
-
-@pytest.fixture(autouse=True)
-def _isolate(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Run each settings test in a clean directory without env leakage.
-
-    A developer usually keeps a real ``config.toml`` and ``.env`` at the repo
-    root. These must not change the test outcome, so each test gets its own
-    directory and a cleared environment.
-    """
-    monkeypatch.chdir(tmp_path)
-    for name in list(os.environ):
-        if name.startswith("JINGLE_") or name == "OPENROUTER_API_KEY":
-            monkeypatch.delenv(name, raising=False)
+from jingle_scribble.settings import Settings, env_overrides, load_settings, validate_config
 
 
 def test_defaults() -> None:
@@ -29,6 +14,8 @@ def test_defaults() -> None:
     assert settings.handwriting.style == 5
     assert settings.openrouter.model == "deepseek/deepseek-v4.1-flash"
     assert settings.handwriting.device == "cpu"
+    assert settings.layout.align == "left"
+    assert settings.plotter.draw_speed == 2000
 
 
 def test_env_overrides_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -58,38 +45,79 @@ def test_bare_alias_does_not_override_explicit_key(monkeypatch: pytest.MonkeyPat
     assert settings.openrouter.api_key.get_secret_value() == "explicit-key"
 
 
-def test_env_file_is_loaded(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    (tmp_path / ".env").write_text("JINGLE_PAPER__CHARS_PER_LINE=41\n", encoding="utf-8")
+def test_empty_key_is_allowed() -> None:
     settings = load_settings()
-    assert settings.paper.chars_per_line == 41
+    assert settings.openrouter.api_key.get_secret_value() == ""
+    assert settings.openrouter.enabled is False
 
 
-def test_env_beats_dotenv(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    (tmp_path / ".env").write_text("JINGLE_PAPER__CHARS_PER_LINE=41\n", encoding="utf-8")
-    monkeypatch.setenv("JINGLE_PAPER__CHARS_PER_LINE", "43")
-    settings = load_settings()
-    assert settings.paper.chars_per_line == 43
+def test_enabled_with_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("JINGLE_OPENROUTER__API_KEY", "key")
+    assert load_settings().openrouter.enabled is True
 
 
-def test_toml_source(tmp_path: Path) -> None:
-    config = tmp_path / "config.toml"
-    config.write_text(
+def test_toml_read_from_jingle_home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / "config.toml").write_text(
         "[paper]\nchars_per_line = 30\n\n[handwriting]\nstyle = 3\nbias = 0.9\n",
         encoding="utf-8",
     )
-    settings = Settings()
+    monkeypatch.setenv("JINGLE_HOME", str(home))
+    settings = load_settings()
     assert settings.paper.chars_per_line == 30
     assert settings.handwriting.style == 3
     assert settings.handwriting.bias == 0.9
 
 
-def test_config_file_override_is_isolated(tmp_path: Path) -> None:
+def test_missing_toml_is_tolerated(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setenv("JINGLE_HOME", str(tmp_path / "absent"))
+    assert load_settings().paper.chars_per_line == 50
+
+
+def test_legacy_handwriting_spacing_migrates(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / "config.toml").write_text(
+        "[handwriting]\nline_spacing = 1.4\npar_spacing = 0.3\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("JINGLE_HOME", str(home))
+    settings = load_settings()
+    assert settings.layout.line_spacing == 1.4
+    assert settings.layout.par_spacing == 0.3
+
+
+def test_layout_keys_win_over_legacy_spacing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / "config.toml").write_text(
+        "[handwriting]\nline_spacing = 1.4\n\n[layout]\nline_spacing = 2.0\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("JINGLE_HOME", str(home))
+    assert load_settings().layout.line_spacing == 2.0
+
+
+def test_config_file_override(tmp_path: Path) -> None:
     other = tmp_path / "other.toml"
     other.write_text("[paper]\nchars_per_line = 33\n", encoding="utf-8")
     overridden = load_settings(other)
     assert overridden.paper.chars_per_line == 33
-    assert Settings().paper.chars_per_line == 50
-    assert Settings.model_config["toml_file"] == "config.toml"
+    assert load_settings().paper.chars_per_line == 50
+
+
+def test_env_beats_toml(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / "config.toml").write_text("[paper]\nchars_per_line = 41\n", encoding="utf-8")
+    monkeypatch.setenv("JINGLE_HOME", str(home))
+    monkeypatch.setenv("JINGLE_PAPER__CHARS_PER_LINE", "43")
+    assert load_settings().paper.chars_per_line == 43
 
 
 def test_out_of_range_style() -> None:
@@ -111,7 +139,41 @@ def test_resolved_output_dir_creates(tmp_path: Path) -> None:
     assert resolved.is_dir()
 
 
-def test_resolved_output_dir_defaults_to_temp() -> None:
-    settings = load_settings()
-    resolved = settings.resolved_output_dir()
+def test_resolved_output_dir_defaults_to_home(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    home = tmp_path / "home"
+    monkeypatch.setenv("JINGLE_HOME", str(home))
+    resolved = Settings().resolved_output_dir()
+    assert resolved == home / "output"
     assert resolved.is_dir()
+
+
+def test_env_overrides_lists_jingle_names(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("JINGLE_PAPER__WIDTH", "100")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "key")
+    names = env_overrides()
+    assert "JINGLE_PAPER__WIDTH" in names
+    assert "OPENROUTER_API_KEY" in names
+
+
+def test_env_overrides_excludes_jingle_home(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("JINGLE_HOME", str(tmp_path / "home"))
+    assert "JINGLE_HOME" not in env_overrides()
+
+
+def test_env_overrides_empty_by_default() -> None:
+    assert env_overrides() == []
+
+
+def test_validate_config_accepts_data() -> None:
+    settings = validate_config({"paper": {"width": 120.0}})
+    assert settings.paper.width == 120.0
+
+
+def test_validate_config_rejects_bad_data() -> None:
+    with pytest.raises(ConfigError) as info:
+        validate_config({"paper": {"chars_per_line": 999}})
+    assert "paper.chars_per_line" in str(info.value)

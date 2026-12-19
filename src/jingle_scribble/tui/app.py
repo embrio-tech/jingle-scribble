@@ -4,13 +4,11 @@ from __future__ import annotations
 
 from textual.app import App
 
+from ..runtime import AppRuntime
 from .screens.editor import CardEditor
-from .screens.form import CardForm
-from .screens.login import LoginScreen
 from .screens.menu import MenuScreen
+from .screens.settings import SettingsScreen
 from .screens.start import StartScreen
-from .screens.table import CardTable
-from .services import Services
 
 
 class JingleScribbleApp(App[None]):
@@ -21,22 +19,20 @@ class JingleScribbleApp(App[None]):
     ENABLE_COMMAND_PALETTE = False
     CSS_PATH = "app.tcss"
 
-    def __init__(self, services: Services) -> None:
+    def __init__(self, runtime: AppRuntime) -> None:
         super().__init__()
-        self.services = services
+        self.runtime = runtime
 
     def on_mount(self) -> None:
         self.install_screen(StartScreen(), name="start")
         self.install_screen(MenuScreen(), name="menu")
-        self.install_screen(CardForm(), name="form")
         self.install_screen(CardEditor(), name="editor")
-        self.install_screen(CardTable(), name="table")
-        self.install_screen(LoginScreen(), name="login")
+        self.install_screen(SettingsScreen(), name="settings")
         self.push_screen("start")
 
     async def on_unmount(self) -> None:
         """Release integration clients when the app closes."""
-        await self.services.cnc.aclose()
+        await self.runtime.aclose()
 
 
 __all__ = ["JingleScribbleApp"]

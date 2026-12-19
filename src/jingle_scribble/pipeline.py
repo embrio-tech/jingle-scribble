@@ -5,20 +5,21 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from .domain import CardContent, CardRequest, Language, PaperSpec, Tone
+from .domain import CardContent
+from .errors import CardTextError
 from .handwriting.synthesizer import HandwritingSpec, HandwritingSynthesizer
-from .render.gcode import write_gcode
-from .render.layout import Layout, layout_card
-from .render.svg import write_svg
-from .text.llm import OpenRouterGenerator
+from .render.gcode import GcodeProfile, write_gcode
+from .render.layout import LayoutSpec, layout_card
+from .render.svg import SvgStyle, write_svg
 from .text.sanitize import sanitize
 from .text.wrap import wrap_text
 
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from .render.geometry import Layout
     from .settings import Settings
-    from .text.llm import TextGenerator
+    from .text.llm import TextImprover
 
 SVG_NAME = "card.svg"
 GCODE_NAME = "card.gcode"
@@ -36,34 +37,42 @@ class CardResult:
 
 @dataclass
 class CardPipeline:
-    """Generate card text, synthesize handwriting, and render the files."""
+    """Improve card text, synthesize handwriting, and render the files."""
 
     settings: Settings
-    generator: TextGenerator
     synthesizer: HandwritingSynthesizer
-    _paper: PaperSpec = field(init=False, repr=False)
+    improver: TextImprover | None = None
+    _spec: LayoutSpec = field(init=False, repr=False)
+    _svg_style: SvgStyle = field(init=False, repr=False)
+    _gcode_profile: GcodeProfile = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
-        self._paper = PaperSpec(
-            width=self.settings.paper.width,
-            height=self.settings.paper.height,
-            margin=self.settings.paper.margin,
-            chars_per_line=self.settings.paper.chars_per_line,
-            line_spacing=self.settings.handwriting.line_spacing,
-            par_spacing=self.settings.handwriting.par_spacing,
+        self._spec = LayoutSpec(
+            paper=self.settings.paper,
+            align=self.settings.layout.align,
+            line_spacing=self.settings.layout.line_spacing,
+            par_spacing=self.settings.layout.par_spacing,
         )
+        self._svg_style = SvgStyle()
+        self._gcode_profile = GcodeProfile.from_settings(self.settings.plotter)
 
-    async def generate_text(self, request: CardRequest) -> CardContent:
-        """Generate and lay out card text for a request."""
-        raw = await self.generator.generate(request)
-        text = sanitize(raw)
-        lines = wrap_text(text, self.settings.paper.chars_per_line)
-        return CardContent(
-            text=text,
-            lines=lines,
-            language=request.language,
-            tone=request.tone,
-        )
+    @property
+    def can_improve(self) -> bool:
+        """Return True when a text improver is available."""
+        return self.improver is not None
+
+    async def improve_text(self, text: str) -> str:
+        """Improve the text and return drawable characters only."""
+        if self.improver is None:
+            raise CardTextError("no API key configured; the Improve action is unavailable")
+        improved = await self.improver.improve(text)
+        return sanitize(improved)
+
+    def content_from_text(self, text: str) -> CardContent:
+        """Build card content from text."""
+        clean = sanitize(text)
+        lines = wrap_text(clean, self.settings.paper.chars_per_line)
+        return CardContent(text=clean, lines=lines)
 
     def render(self, content: CardContent) -> CardResult:
         """Synthesize strokes and write the SVG and GCODE files."""
@@ -73,10 +82,10 @@ class CardPipeline:
             seed=self.settings.handwriting.seed,
         )
         strokes = self.synthesizer.synthesize(content.lines, spec)
-        layout = layout_card(strokes, self._paper)
+        layout = layout_card(strokes, self._spec)
         output_dir = self.settings.resolved_output_dir()
-        svg_path = write_svg(layout, output_dir / SVG_NAME)
-        gcode_path = write_gcode(layout, output_dir / GCODE_NAME)
+        svg_path = write_svg(layout, output_dir / SVG_NAME, self._svg_style)
+        gcode_path = write_gcode(layout, output_dir / GCODE_NAME, self._gcode_profile)
         return CardResult(
             content=content,
             layout=layout,
@@ -84,37 +93,6 @@ class CardPipeline:
             gcode_path=gcode_path,
         )
 
-    async def run(self, request: CardRequest) -> CardResult:
-        """Generate text and render the card files."""
-        content = await self.generate_text(request)
-        return self.render(content)
-
-    def content_from_text(
-        self,
-        text: str,
-        language: Language | None = None,
-        tone: Tone | None = None,
-    ) -> CardContent:
-        """Build card content from edited text."""
-        clean = sanitize(text)
-        lines = wrap_text(clean, self.settings.paper.chars_per_line)
-        return CardContent(
-            text=clean,
-            lines=lines,
-            language=language or Language.ENGLISH,
-            tone=tone or Tone.INFORMAL,
-        )
-
-    def render_text(
-        self,
-        text: str,
-        language: Language | None = None,
-        tone: Tone | None = None,
-    ) -> CardResult:
-        """Sanitize, wrap, and render edited text."""
-        return self.render(self.content_from_text(text, language, tone))
-
-
-def build_generator(settings: Settings) -> OpenRouterGenerator:
-    """Build the default OpenRouter text generator."""
-    return OpenRouterGenerator(settings.openrouter)
+    def render_text(self, text: str) -> CardResult:
+        """Sanitize, wrap, and render text."""
+        return self.render(self.content_from_text(text))

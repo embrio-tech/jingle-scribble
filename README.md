@@ -1,8 +1,9 @@
 # Jingle Scribble
 
-Jingle Scribble generates handwritten Christmas cards. It writes the card
-text with a language model, draws the text with a handwriting synthesis
-model, and exports SVG for preview and GCODE for a pen plotter.
+Jingle Scribble draws handwritten Christmas cards. You type the card text.
+An optional language model improves the spelling and the flow. A handwriting
+synthesis model draws the text, and the app exports SVG for preview and GCODE
+for a pen plotter.
 
 The handwriting model comes from
 [sjvasquez/handwriting-synthesis](https://github.com/sjvasquez/handwriting-synthesis)
@@ -10,10 +11,10 @@ The handwriting model comes from
 
 ## Requirements
 
-- Python 3.12 or newer.
+- Python 3.12 or newer, built with Tk for the `ctrl+p` preview window.
 - [uv](https://docs.astral.sh/uv/).
-- An OpenRouter API key.
-- A Google Cloud OAuth client for the Sheets mode (optional).
+- An OpenRouter API key (optional). Without a key, every action works except
+  Improve.
 - A CNC.js server for a pen plotter (optional).
 
 ## Install
@@ -26,17 +27,30 @@ uv sync
 
 ## Configure
 
-Copy `config.example.toml` to `config.toml` and fill in the values. Every
-value can also come from an environment variable. The environment uses the
-`JINGLE_` prefix and a double underscore for nested keys. For example
-`JINGLE_PAPER__CHARS_PER_LINE=50` and `JINGLE_OPENROUTER__API_KEY=sk-...`.
-The bare name `OPENROUTER_API_KEY` also sets the OpenRouter key when the
-key is not set elsewhere. A `.env` file in the working directory is loaded
-too. See `.env.example`.
+All state and configuration live under `~/.jingle-scribble/`:
+
+- `config.toml` holds the settings.
+- `draft.txt` holds the editor text.
+- `output/` holds `card.svg` and `card.gcode`.
+
+Set the environment variable `JINGLE_HOME` to use a different folder.
+
+Edit the settings in the app on the **Settings** screen, or copy
+`~/.jingle-scribble/config.toml` from `config.example.toml` and fill in the
+values. Every value can also come from an environment variable. The
+environment uses the `JINGLE_` prefix and a double underscore for nested keys.
+For example `JINGLE_PAPER__CHARS_PER_LINE=50` and
+`JINGLE_OPENROUTER__API_KEY=sk-...`. The bare name `OPENROUTER_API_KEY` also
+sets the OpenRouter key when the key is not set elsewhere.
 
 The settings source order is: explicit arguments, environment variables,
-`.env`, `config.toml`, then defaults. The `card` command loads only the
-file you pass with `--config`, if any.
+`~/.jingle-scribble/config.toml`, then defaults. The environment wins over the
+file. When an environment variable is set, the Settings screen shows a banner
+with the active names, and `doctor` prints them.
+
+A `config.toml` in the working directory and a `.env` file are no longer read.
+Move them under `~/.jingle-scribble/`. The Settings screen rewrites the TOML
+file and keeps unknown keys, but it does not keep comments.
 
 | Key | Meaning | Default |
 |---|---|---|
@@ -46,10 +60,6 @@ file you pass with `--config`, if any.
 | `openrouter.max_tokens` | response token cap | `600` |
 | `openrouter.temperature` | sampling temperature | `0.7` |
 | `openrouter.max_words` | maximum card words | `160` |
-| `google.client_id` | Google OAuth client id | empty |
-| `google.client_secret` | Google OAuth client secret | empty |
-| `google.spreadsheet_id` | recipient list spreadsheet id | empty |
-| `google.callback_port` | local OAuth callback port | `10530` |
 | `cnc.url` | CNC.js base URL | `http://cnc.iot.local:8000` |
 | `cnc.token` | CNC.js bearer token | empty |
 | `cnc.port` | plotter serial port | `/dev/ttyACM0` |
@@ -59,70 +69,79 @@ file you pass with `--config`, if any.
 | `paper.chars_per_line` | line width, maximum 75 | `50` |
 | `handwriting.style` | style index, 0 to 12 | `5` |
 | `handwriting.bias` | sampling bias, 0 to 5 | `0.6` |
-| `handwriting.line_spacing` | line spacing multiplier | `1.0` |
-| `handwriting.par_spacing` | paragraph spacing multiplier | `0.5` |
 | `handwriting.device` | `auto`, `cpu`, `mps`, or `cuda` | `cpu` |
 | `handwriting.seed` | optional seed for repeatable output | unset |
-
-## Migration from the old configuration
-
-The old `config.toml` was INI, parsed by `configparser`. The new file is a
-real TOML file. Change each old key as in this table.
-
-| Old section and key | New key |
-|---|---|
-| `OAUTH.CLIENT_ID` | `google.client_id` |
-| `OAUTH.CLIENT_SECRET` | `google.client_secret` |
-| `OAUTH.CALLBACK_PORT` | `google.callback_port` |
-| `OAUTH.AUTH_URI` | removed (fixed default) |
-| `OAUTH.TOKEN_URI` | removed (fixed default) |
-| `OPENAI.API_TOKEN` | `openrouter.api_key` |
-| `TMP.DIR` | `output_dir` |
-| `TMP.FILENAME` | removed (fixed names) |
-| `PAPER.CHARS_PER_LINE` | `paper.chars_per_line` |
-| `PAPER.MARGIN` | `paper.margin` |
-| `PAPER.WIDTH` | `paper.width` |
-| `PAPER.HEIGHT` | `paper.height` |
-| `HANDWRITING.STYLE` | `handwriting.style` |
-| `HANDWRITING.BIAS` | `handwriting.bias` |
-| `HANDWRITING.LINE_SPACING` | `handwriting.line_spacing` |
-| `HANDWRITING.PAR_SPACING` | `handwriting.par_spacing` |
-| `SPREADSHEET.ID` | `google.spreadsheet_id` |
-| `CNC.URL` | `cnc.url` |
-| `CNC.TOKEN` | `cnc.token` |
+| `layout.align` | line alignment, `left`, `center`, or `right` | `left` |
+| `layout.line_spacing` | line spacing multiplier | `1.0` |
+| `layout.par_spacing` | paragraph spacing multiplier | `0.5` |
+| `plotter.draw_speed` | draw move feed rate | `2000` |
+| `plotter.pen_up` | pen-up command | `G0 Z0;` |
+| `plotter.pen_down` | pen-down command | `G0 Z5;` |
+| `output_dir` | output folder | `~/.jingle-scribble/output` |
 
 ## Run
 
 ```bash
-uv run jingle-scribble-tui      # start the text interface
-uv run jingle-scribble          # same as above, no subcommand
-uv run jingle-scribble card --recipient "Anna" --context "A friend" --out out
-uv run jingle-scribble doctor   # check the config and the assets
+uv run jingle-scribble-tui            # start the text interface
+uv run jingle-scribble                # same as above, no subcommand
+uv run jingle-scribble card --text "Merry Christmas" --out out
+uv run jingle-scribble card --file card.txt --improve --out out
+cat card.txt | uv run jingle-scribble card --file -
+uv run jingle-scribble doctor         # check the config and the assets
 ```
 
-The `card` command writes `card.svg` and `card.gcode`. When `output_dir` is
-unset, the command writes to a per-run temporary directory.
+The `card` command renders the text you give and writes `card.svg` and
+`card.gcode`. Use `--text`, `--file PATH`, or `--file -` for standard input.
+Add `--improve` to improve the text first; this needs an API key.
 
-## Google Sheets mode
+## Use the text interface
 
-1. Create a Google Cloud project and an OAuth client of type "Desktop app".
-2. Put the client id and the client secret in the settings.
-3. Put the recipient spreadsheet id in the settings.
-4. In the app, open the Sheets menu and sign in. The token is stored in the
-   user data directory with mode 0600 and refreshes automatically.
+The app opens a splash, then a menu with **Write a card**, **Settings**, and
+**Quit**. Press `enter` on the splash to reach the menu. Every action has a
+button and a key, and both do the same thing. Move between buttons with `tab`
+and `shift+tab`, or with the arrow keys while a button has focus. Press
+`enter` on a focused button to activate it.
 
-The sheet has a header row in range `A:C`. A data row is read from
-`A{row}:G{row}`. The columns are: first name, last name, unused, context,
-language, tone, and saved text. The saved text is written to column `G`.
+On the splash and the menu, the keys are:
+
+| Key | Action |
+|---|---|
+| `enter` | Start, from the splash |
+| `w` | Write a card, from the menu |
+| `s` | Settings, from the menu |
+| `q` | Quit |
+| `ctrl+q` | Quit, on every screen |
+
+On the editor, the keys are:
+
+| Key | Action |
+|---|---|
+| `ctrl+r` | Improve the text (needs an API key) |
+| `ctrl+g` | Draw the card (needs text) |
+| `ctrl+p` | Open the SVG in a plain preview window (needs a drawn card) |
+| `ctrl+t` | Transfer the GCODE to the plotter (needs a drawn card) |
+| `ctrl+s` | Save the draft now |
+| `escape` | Save the draft and return to the menu |
+
+The draft saves automatically about one second after each change. When you
+quit and start again, the draft returns.
+
+The **Settings** screen edits every parameter on five tabs: Language model,
+Paper, Handwriting, Plotter, and Storage. Save with `ctrl+s`, `enter` in an
+input, or the **Save settings** button. Leave with `escape` or the **Cancel**
+button. The settings take effect at once, without a restart. When an
+environment override is active, the screen shows a banner and the value you
+save to the file is still overridden by the environment.
 
 ## Architecture
 
 ```
-cli / tui  ->  pipeline
-pipeline   ->  text      (prompt, llm, sanitize, wrap)
+cli / tui  ->  runtime     (AppRuntime: settings, pipeline, cnc)
+runtime    ->  pipeline
+pipeline   ->  text        (prompt, llm, sanitize, wrap)
 pipeline   ->  handwriting (model, sampler, strokes, synthesizer)
-pipeline   ->  render    (layout, svg, gcode)
-tui        ->  integrations (google_auth, sheets, cnc)
+pipeline   ->  render      (layout, svg, gcode)
+tui        ->  state       (draft store, config store)
 ```
 
 The handwriting model is a PyTorch port of the TF 1.15 `LSTMAttentionCell`.
@@ -147,8 +166,8 @@ uv run --script scripts/make_golden.py          # parity fixtures from TF
 
 The text model is called with the official OpenRouter Python SDK
 (`openrouter`). Set `openrouter.model` and `openrouter.fallback_models` to
-other OpenRouter model ids. The request excludes reasoning tokens, so
-choose a model that answers directly.
+other OpenRouter model ids. The request excludes reasoning tokens, so choose a
+model that answers directly.
 
 ## Performance
 

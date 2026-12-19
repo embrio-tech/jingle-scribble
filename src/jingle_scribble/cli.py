@@ -7,17 +7,16 @@ import asyncio
 import sys
 from pathlib import Path
 
-from .domain import CardRequest, Language, Tone
+from . import paths
 from .errors import ConfigError, JingleScribbleError
 from .handwriting.synthesizer import get_synthesizer
 from .handwriting.weights import load_model
-from .integrations.cnc import CncClient
-from .integrations.google_auth import GoogleAuth
-from .integrations.sheets import SheetsClient
-from .pipeline import CardPipeline, build_generator
-from .settings import Settings, load_settings
+from .pipeline import CardPipeline
+from .runtime import AppRuntime
+from .settings import Settings, env_overrides, load_settings
+from .state import ConfigStore, DraftStore
+from .text.llm import build_improver
 from .tui.app import JingleScribbleApp
-from .tui.services import Services
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -25,19 +24,15 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="jingle-scribble")
     sub = parser.add_subparsers(dest="command")
 
-    card = sub.add_parser("card", help="generate one card without the TUI")
-    card.add_argument("--recipient", required=True)
-    card.add_argument("--context", default="")
-    card.add_argument(
-        "--language",
-        default=Language.ENGLISH.value,
-        choices=[member.value for member in Language],
+    card = sub.add_parser("card", help="render one card without the TUI")
+    source = card.add_mutually_exclusive_group(required=True)
+    source.add_argument("--text", help="card text to render")
+    source.add_argument(
+        "--file",
+        type=Path,
+        help="read the card text from a file, or - for standard input",
     )
-    card.add_argument(
-        "--tone",
-        default=Tone.INFORMAL.value,
-        choices=[member.value for member in Tone],
-    )
+    card.add_argument("--improve", action="store_true", help="improve the text before rendering")
     card.add_argument("--out", type=Path, default=None, help="output directory")
     card.add_argument("--config", type=Path, default=None, help="path to config.toml")
 
@@ -54,54 +49,47 @@ def _load_settings(args: argparse.Namespace) -> Settings:
 
 def run_tui(settings: Settings) -> int:
     """Run the Textual user interface."""
-    synthesizer = get_synthesizer(settings.handwriting.device)
-    pipeline = CardPipeline(
+    paths.ensure_home()
+    runtime = AppRuntime(
         settings=settings,
-        generator=build_generator(settings),
-        synthesizer=synthesizer,
+        drafts=DraftStore(paths.draft_path()),
+        config_store=ConfigStore(paths.config_path()),
     )
-    auth = GoogleAuth(settings.google)
-    cnc = CncClient(settings.cnc)
-
-    def sheets_factory() -> SheetsClient:
-        credentials = auth.get_credentials()
-        if credentials is None:
-            raise JingleScribbleError("sign in to Google first")
-        return SheetsClient(credentials, settings.google)
-
-    services = Services(
-        settings=settings,
-        pipeline=pipeline,
-        auth=auth,
-        cnc=cnc,
-        sheets_factory=sheets_factory,
-    )
-    app = JingleScribbleApp(services)
+    app = JingleScribbleApp(runtime)
     app.run()
     return 0
 
 
+def _read_card_text(args: argparse.Namespace) -> str:
+    if args.text is not None:
+        return str(args.text)
+    source = args.file
+    if str(source) == "-":
+        return sys.stdin.read()
+    return Path(source).read_text("utf-8")
+
+
 def run_card(settings: Settings, args: argparse.Namespace) -> int:
-    """Generate one card headless and write the files."""
+    """Render one card headless and write the files."""
+    paths.ensure_home()
+    text = _read_card_text(args)
     synthesizer = get_synthesizer(settings.handwriting.device)
-    generator = build_generator(settings)
+    improver = build_improver(settings.openrouter)
     pipeline = CardPipeline(
         settings=settings,
-        generator=generator,
         synthesizer=synthesizer,
-    )
-    request = CardRequest(
-        recipient=args.recipient,
-        context=args.context,
-        language=Language(args.language),
-        tone=Tone(args.tone),
+        improver=improver,
     )
 
     async def _run() -> Path:
         try:
-            result = await pipeline.run(request)
+            card_text = text
+            if args.improve:
+                card_text = await pipeline.improve_text(text)
+            result = pipeline.render_text(card_text)
         finally:
-            await generator.aclose()
+            if improver is not None:
+                await improver.aclose()
         return result.svg_path.parent
 
     output = asyncio.run(_run())
@@ -109,9 +97,28 @@ def run_card(settings: Settings, args: argparse.Namespace) -> int:
     return 0
 
 
+def _config_permission_warning() -> str | None:
+    config = paths.config_path()
+    if not config.exists():
+        return None
+    mode = config.stat().st_mode
+    if mode & 0o077:
+        return f"the config file {config} is readable by other users; run chmod 600 {config}"
+    return None
+
+
 def run_doctor(settings: Settings) -> int:
     """Check configuration, weights, and assets. Print a report."""
     problems: list[str] = []
+    warnings: list[str] = []
+
+    print(f"home directory: {paths.home_dir()}")
+    config = paths.config_path()
+    if config.exists():
+        print(f"config file: {config} (found)")
+    else:
+        print(f"config file: {config} (not found)")
+
     try:
         load_model()
         print("handwriting weights: ok")
@@ -119,21 +126,28 @@ def run_doctor(settings: Settings) -> int:
         problems.append(str(error))
         print("handwriting weights: missing")
 
-    if settings.openrouter.api_key.get_secret_value():
+    if settings.openrouter.enabled:
         print("openrouter key: set")
     else:
-        problems.append("the OpenRouter API key is not set")
-        print("openrouter key: missing")
+        warnings.append("the OpenRouter API key is not set; Improve is unavailable")
+        print("openrouter key: missing (warning)")
 
-    if settings.google.client_id and settings.google.spreadsheet_id:
-        print("google sheets: configured")
-    else:
-        print("google sheets: not configured (optional)")
+    overrides = env_overrides()
+    if overrides:
+        print(f"environment overrides: {', '.join(overrides)}")
+
+    permission_warning = _config_permission_warning()
+    if permission_warning is not None:
+        warnings.append(permission_warning)
+
+    print(f"draft file: {paths.draft_path()}")
 
     if problems:
         for problem in problems:
             print(f"  - {problem}")
         return 1
+    for warning in warnings:
+        print(f"  - warning: {warning}")
     print("doctor: all checks passed")
     return 0
 
