@@ -31,3 +31,23 @@ def test_collapses_horizontal_whitespace() -> None:
 
 def test_strips_lines() -> None:
     assert sanitize("  a  \n  b  ") == "a\nb"
+
+
+def test_gap_token_is_preserved_and_lowercased() -> None:
+    assert sanitize("above[2CM]below") == "above[2cm]below"
+
+
+def test_embellishment_token_is_preserved() -> None:
+    assert sanitize("Hello {star}!") == "Hello{star}!"
+
+
+def test_legacy_placeholder_still_becomes_newline() -> None:
+    assert sanitize("Hello [friend]!") == "Hello\n!"
+
+
+def test_invalid_embellishment_name_drops_the_braces() -> None:
+    assert sanitize("{Bad Name}") == "Bad Name"
+
+
+def test_gap_token_inside_text_is_not_transliterated() -> None:
+    assert sanitize("[1,5cm]") == "[1,5cm]"

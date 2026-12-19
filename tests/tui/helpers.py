@@ -35,7 +35,7 @@ class FakeSynthesizer:
             if not line:
                 strokes.append(StrokeLine(coords=np.zeros((0, 3)), text=""))
                 continue
-            coords = np.array([[0.0, 0.0, 0.0], [5.0, 1.0, 0.0], [10.0, 0.0, 1.0]], dtype=float)
+            coords = np.array([[0.0, -0.5, 0.0], [5.0, 0.5, 0.0], [10.0, -0.5, 1.0]], dtype=float)
             strokes.append(StrokeLine(coords=coords, text=line))
         return strokes
 

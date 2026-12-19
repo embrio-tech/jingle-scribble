@@ -32,6 +32,7 @@ All state and configuration live under `~/.jingle-scribble/`:
 - `config.toml` holds the settings.
 - `draft.txt` holds the editor text.
 - `output/` holds `card.svg` and `card.gcode`.
+- `embellishments/` holds your own drawing SVGs.
 
 Set the environment variable `JINGLE_HOME` to use a different folder.
 
@@ -58,6 +59,8 @@ file and keeps unknown keys, but it does not keep comments.
 | `openrouter.model` | primary model id | `deepseek/deepseek-v4.1-flash` |
 | `openrouter.fallback_models` | fallback model id list | `mistral-small-2603`, `gemini-3.1-flash-lite` |
 | `openrouter.max_tokens` | response token cap | `600` |
+| `openrouter.sketch_model` | model id for `sketch`; empty uses `openrouter.model` | empty |
+| `openrouter.sketch_max_tokens` | sketch response token cap | `4000` |
 | `openrouter.temperature` | sampling temperature | `0.7` |
 | `openrouter.max_words` | maximum card words | `160` |
 | `cnc.url` | CNC.js base URL | `http://cnc.iot.local:8000` |
@@ -74,10 +77,59 @@ file and keeps unknown keys, but it does not keep comments.
 | `layout.align` | line alignment, `left`, `center`, or `right` | `left` |
 | `layout.line_spacing` | line spacing multiplier | `1.0` |
 | `layout.par_spacing` | paragraph spacing multiplier | `0.5` |
-| `plotter.draw_speed` | draw move feed rate | `2000` |
+| `layout.embellishment_height` | drawing height in mm | `12.0` |
+| `plotter.feed_scale` | feed rate scale in model steps per minute | `1584.0` |
+| `plotter.min_feed_rate` | minimum draw feed rate in mm/min | `100` |
+| `plotter.max_feed_rate` | maximum draw feed rate in mm/min | `2000` |
 | `plotter.pen_up` | pen-up command | `G0 Z0;` |
 | `plotter.pen_down` | pen-down command | `G0 Z5;` |
 | `output_dir` | output folder | `~/.jingle-scribble/output` |
+
+## Card syntax
+
+Two token types extend the card:
+
+- `{name}` draws an embellishment. Bundled names are `heart`, `star`,
+  `snowflake`, `tree`, `bell`, and `divider`.
+- `[N<unit>]` adds a vertical gap.
+
+A drawing token at the start or the end of a source line attaches to that
+line. Use one leading and one trailing token at most.
+
+```
+{cat} a cat is before the text
+draw a balloon at the end {balloon}
+{cat} hello {balloon}
+```
+
+A drawing token between two pieces of text stays a block item. It splits the
+line, like the legacy `[name]` placeholder. A gap token is always block level.
+The text shrinks when an inline drawing would push the line past the content
+box.
+
+| Unit | Meaning | Millimeters per unit |
+|---|---|---|
+| `mm` | millimeter | `1` |
+| `cm` | centimeter | `10` |
+| `in` | inch | `25.4` |
+| `pt` | point (1/72 inch) | `25.4 / 72` |
+| `pc` | pica (12 point) | `25.4 / 6` |
+| `px` | CSS pixel (1/96 inch) | `25.4 / 96` |
+| `%` | percent of the content box height | resolved at layout |
+| `ln` | one text line pitch | resolved at layout |
+
+The content box height is `paper.height - paper.margin`. A gap is a physical
+paper length and is never scaled with the text. `[100%]` is one full content
+box and overflows when text is also present. When the card has no text lines,
+`ln` resolves to 0. An invalid token, such as
+`[2 cms]`, falls back to the legacy newline behavior.
+
+A drawing is `layout.embellishment_height` tall and follows `layout.align`.
+The library checks the user folder `~/.jingle-scribble/embellishments/` first,
+then the bundled folder. When a name is missing and an API key is configured,
+`Draw card` generates the sketch, writes `NAME.svg` to the user folder, and
+then draws the card. Without a key, `Draw card` raises an error and prints the
+`sketch` command.
 
 ## Run
 
@@ -87,12 +139,22 @@ uv run jingle-scribble                # same as above, no subcommand
 uv run jingle-scribble card --text "Merry Christmas" --out out
 uv run jingle-scribble card --file card.txt --improve --out out
 cat card.txt | uv run jingle-scribble card --file -
+uv run jingle-scribble sketch star     # generate one embellishment (needs an API key)
+uv run jingle-scribble sketch holly --prompt "holly sprig" --force
 uv run jingle-scribble doctor         # check the config and the assets
 ```
 
 The `card` command renders the text you give and writes `card.svg` and
 `card.gcode`. Use `--text`, `--file PATH`, or `--file -` for standard input.
 Add `--improve` to improve the text first; this needs an API key.
+
+The `sketch` command writes `~/.jingle-scribble/embellishments/NAME.svg`. A
+card draw also creates a missing file, but `sketch` uses an optional prompt.
+The command refuses to overwrite the file without `--force`. Use `--out DIR` for another
+folder. The command needs an API key. Preview the result with
+`python -m jingle_scribble.preview PATH`. The default `sketch_model` is empty,
+so the command uses `openrouter.model`. Spatial drawing needs a strong model;
+set `openrouter.sketch_model` to a model that is good at drawing.
 
 ## Use the text interface
 
@@ -138,7 +200,8 @@ save to the file is still overridden by the environment.
 ```
 cli / tui  ->  runtime     (AppRuntime: settings, pipeline, cnc)
 runtime    ->  pipeline
-pipeline   ->  text        (prompt, llm, sanitize, wrap)
+pipeline   ->  text        (prompt, llm, sanitize, wrap, tokens, lengths)
+pipeline   ->  embellish   (library, svgpath, resample, humanize, sketch)
 pipeline   ->  handwriting (model, sampler, strokes, synthesizer)
 pipeline   ->  render      (layout, svg, gcode)
 tui        ->  state       (draft store, config store)
@@ -181,6 +244,7 @@ on your machine before you change the default.
 - Generative handwriting model: Graves, A. (2013), "Generating Sequences
   With Recurrent Neural Networks".
 - Text interface: Textualize/textual.
+- Sketch technique: yael-vinker/SketchAgent (Apache-2.0). See `NOTICE`.
 
 ## License
 

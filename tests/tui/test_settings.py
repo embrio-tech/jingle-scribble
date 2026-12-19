@@ -39,6 +39,24 @@ async def test_prefill_from_defaults(tmp_path: Path) -> None:
         assert body.query_one("#openrouter-model", Input).value == "deepseek/deepseek-v4.1-flash"
         assert body.query_one("#paper-chars_per_line", Input).value == "50"
         assert body.query_one("#handwriting-device", Select).value == "cpu"
+        assert body.query_one("#layout-embellishment_height", Input).value == "12.0"
+        assert body.query_one("#openrouter-sketch_model", Input).value == ""
+        assert body.query_one("#openrouter-sketch_max_tokens", Input).value == "4000"
+        assert body.query_one("#plotter-feed_scale", Input).value == "1584.0"
+        assert body.query_one("#plotter-min_feed_rate", Input).value == "100"
+        assert body.query_one("#plotter-max_feed_rate", Input).value == "2000"
+
+
+async def test_prefill_migrates_legacy_draw_speed(tmp_path: Path) -> None:
+    runtime, _, _ = build_runtime(tmp_path)
+    runtime.config_store.save({"plotter": {"draw_speed": 1234}})
+    app = JingleScribbleApp(runtime)
+    async with app.run_test() as pilot:
+        await _open_settings(pilot)
+        body = _body(app)
+        assert body.query_one("#plotter-feed_scale", Input).value == "1584.0"
+        assert body.query_one("#plotter-min_feed_rate", Input).value == "100"
+        assert body.query_one("#plotter-max_feed_rate", Input).value == "1234"
 
 
 async def test_prefill_migrates_legacy_spacing(tmp_path: Path) -> None:

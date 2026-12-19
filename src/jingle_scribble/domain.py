@@ -5,13 +5,15 @@ from __future__ import annotations
 from pydantic import BaseModel, Field
 
 from .handwriting.alphabet import MAX_CHAR_LEN
+from .text.tokens import CardItem  # noqa: TC001
 
 
 class CardContent(BaseModel):
-    """Card text with the lines ready to draw."""
+    """Card text with the lines and block items ready to draw."""
 
     text: str
     lines: list[str]
+    items: list[CardItem] = Field(default_factory=list)
 
     @property
     def word_count(self) -> int:

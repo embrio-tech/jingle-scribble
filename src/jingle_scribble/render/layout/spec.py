@@ -34,6 +34,7 @@ class LayoutSpec(BaseModel):
     align: Align = Align.LEFT
     line_spacing: float = Field(default=1.0, gt=0.0)
     par_spacing: float = Field(default=0.5, gt=0.0)
+    embellishment_height: float = Field(default=12.0, gt=0.0)
     v_align: VAlign | None = None
 
 

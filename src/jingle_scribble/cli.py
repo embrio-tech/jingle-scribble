@@ -8,7 +8,9 @@ import sys
 from pathlib import Path
 
 from . import paths
-from .errors import ConfigError, JingleScribbleError
+from .embellish.library import NAME_RE, EmbellishmentLibrary
+from .embellish.sketch import build_sketcher
+from .errors import ConfigError, EmbellishmentError, JingleScribbleError
 from .handwriting.synthesizer import get_synthesizer
 from .handwriting.weights import load_model
 from .pipeline import CardPipeline
@@ -36,13 +38,20 @@ def build_parser() -> argparse.ArgumentParser:
     card.add_argument("--out", type=Path, default=None, help="output directory")
     card.add_argument("--config", type=Path, default=None, help="path to config.toml")
 
+    sketch = sub.add_parser("sketch", help="generate one embellishment with an LLM")
+    sketch.add_argument("name", help="embellishment name, for example star")
+    sketch.add_argument("--prompt", default=None, help="subject description for the model")
+    sketch.add_argument("--force", action="store_true", help="overwrite an existing file")
+    sketch.add_argument("--out", type=Path, default=None, help="output folder")
+    sketch.add_argument("--config", type=Path, default=None, help="path to config.toml")
+
     sub.add_parser("doctor", help="check configuration and assets")
     return parser
 
 
 def _load_settings(args: argparse.Namespace) -> Settings:
     overrides: dict[str, object] = {}
-    if getattr(args, "out", None) is not None:
+    if getattr(args, "command", None) == "card" and getattr(args, "out", None) is not None:
         overrides["output_dir"] = args.out
     return load_settings(getattr(args, "config", None), **overrides)
 
@@ -97,6 +106,45 @@ def run_card(settings: Settings, args: argparse.Namespace) -> int:
     return 0
 
 
+def run_sketch(settings: Settings, args: argparse.Namespace) -> int:
+    """Generate one embellishment SVG and write it to the user folder."""
+    paths.ensure_home()
+    name = str(args.name).strip().lower()
+    if NAME_RE.fullmatch(name) is None:
+        raise EmbellishmentError(f"invalid embellishment name {args.name!r}")
+    sketcher = build_sketcher(settings.openrouter)
+    if sketcher is None:
+        raise EmbellishmentError("no API key configured; the Improve action is unavailable")
+    output = (
+        Path(args.out).expanduser()
+        if args.out is not None
+        else paths.home_dir() / "embellishments"
+    )
+    path = output / f"{name}.svg"
+    if path.exists() and not args.force:
+        raise EmbellishmentError(f"{path} exists; use --force to overwrite it")
+
+    async def _generate() -> str:
+        try:
+            return await sketcher.sketch(name, args.prompt)
+        finally:
+            await sketcher.aclose()
+
+    svg = asyncio.run(_generate())
+    output.mkdir(parents=True, exist_ok=True)
+    if args.force:
+        path.write_text(svg, encoding="utf-8")
+    else:
+        try:
+            with path.open("x", encoding="utf-8") as handle:
+                handle.write(svg)
+        except FileExistsError as error:
+            raise EmbellishmentError(f"{path} exists; use --force to overwrite it") from error
+    print(f"wrote {path}")
+    print(f"preview: python -m jingle_scribble.preview {path}")
+    return 0
+
+
 def _config_permission_warning() -> str | None:
     config = paths.config_path()
     if not config.exists():
@@ -141,6 +189,15 @@ def run_doctor(settings: Settings) -> int:
         warnings.append(permission_warning)
 
     print(f"draft file: {paths.draft_path()}")
+    library = EmbellishmentLibrary()
+    print(
+        "embellishments: "
+        f"{library.user_count()} user, {library.bundled_count()} bundled, "
+        f"folder {library.user_dir}"
+    )
+    embellishment_overrides = library.overrides()
+    if embellishment_overrides:
+        print(f"user embellishment overrides: {', '.join(embellishment_overrides)}")
 
     if problems:
         for problem in problems:
@@ -168,6 +225,8 @@ def main(argv: list[str] | None = None) -> int:
             return run_card(settings, args)
         if command == "doctor":
             return run_doctor(settings)
+        if command == "sketch":
+            return run_sketch(settings, args)
         return run_tui(settings)
     except JingleScribbleError as error:
         print(f"error: {error}", file=sys.stderr)

@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <path d="M50,8 L50,92 M8,50 L92,50 M20,20 L80,80 M80,20 L20,80" fill="none"/>
+  <path d="M50,22 L40,12 M50,22 L60,12 M50,78 L40,88 M50,78 L60,88" fill="none"/>
+  <path d="M22,50 L12,40 M22,50 L12,60 M78,50 L88,40 M78,50 L88,60" fill="none"/>
+</svg>

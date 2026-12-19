@@ -23,6 +23,10 @@ class CardOverflowError(JingleScribbleError):
     """The composed card does not fit on the paper."""
 
 
+class EmbellishmentError(JingleScribbleError):
+    """An embellishment asset is missing or invalid."""
+
+
 class HandwritingError(JingleScribbleError):
     """Handwriting synthesis failed."""
 

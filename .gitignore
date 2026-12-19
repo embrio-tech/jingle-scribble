@@ -32,3 +32,4 @@ out/
 # keep golden test fixtures
 !tests/golden/*.gcode
 !tests/golden/*.svg
+!src/jingle_scribble/embellish/assets/*.svg

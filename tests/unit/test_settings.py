@@ -5,7 +5,13 @@ from pathlib import Path
 import pytest
 
 from jingle_scribble.errors import ConfigError
-from jingle_scribble.settings import Settings, env_overrides, load_settings, validate_config
+from jingle_scribble.settings import (
+    Settings,
+    env_overrides,
+    load_settings,
+    migrate_legacy_draw_speed,
+    validate_config,
+)
 
 
 def test_defaults() -> None:
@@ -15,7 +21,12 @@ def test_defaults() -> None:
     assert settings.openrouter.model == "deepseek/deepseek-v4.1-flash"
     assert settings.handwriting.device == "cpu"
     assert settings.layout.align == "left"
-    assert settings.plotter.draw_speed == 2000
+    assert settings.layout.embellishment_height == 12.0
+    assert settings.openrouter.sketch_model == ""
+    assert settings.openrouter.sketch_max_tokens == 4000
+    assert settings.plotter.feed_scale == 1584.0
+    assert settings.plotter.min_feed_rate == 100
+    assert settings.plotter.max_feed_rate == 2000
 
 
 def test_env_overrides_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -101,6 +112,44 @@ def test_layout_keys_win_over_legacy_spacing(
     )
     monkeypatch.setenv("JINGLE_HOME", str(home))
     assert load_settings().layout.line_spacing == 2.0
+
+
+def test_legacy_draw_speed_migrates_to_max_feed_rate() -> None:
+    settings = load_settings(plotter={"draw_speed": 1234})
+    assert settings.plotter.max_feed_rate == 1234
+    assert settings.plotter.min_feed_rate == 100
+    assert settings.plotter.feed_scale == 1584.0
+
+
+def test_new_feed_keys_win_over_legacy_draw_speed() -> None:
+    settings = load_settings(plotter={"draw_speed": 1234, "max_feed_rate": 1500})
+    assert settings.plotter.max_feed_rate == 1500
+
+
+def test_legacy_draw_speed_key_is_removed() -> None:
+    migrated = migrate_legacy_draw_speed({"plotter": {"draw_speed": 1500}})
+    assert "draw_speed" not in migrated["plotter"]
+    assert migrated["plotter"]["max_feed_rate"] == 1500
+
+
+def test_feed_scale_must_be_positive() -> None:
+    with pytest.raises(ConfigError):
+        load_settings(plotter={"feed_scale": 0.0})
+
+
+def test_feed_scale_must_be_finite() -> None:
+    with pytest.raises(ConfigError):
+        load_settings(plotter={"feed_scale": float("inf")})
+
+
+def test_min_feed_rate_must_be_positive() -> None:
+    with pytest.raises(ConfigError):
+        load_settings(plotter={"min_feed_rate": 0})
+
+
+def test_max_feed_rate_must_not_be_below_minimum() -> None:
+    with pytest.raises(ConfigError):
+        load_settings(plotter={"min_feed_rate": 500, "max_feed_rate": 100})
 
 
 def test_config_file_override(tmp_path: Path) -> None:

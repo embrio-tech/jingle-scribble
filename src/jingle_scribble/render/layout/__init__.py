@@ -3,6 +3,16 @@
 from __future__ import annotations
 
 from .engine import layout_card
+from .items import AdornedText, Drawing, Gap, LayoutItem
 from .spec import Align, LayoutSpec, VAlign
 
-__all__ = ["Align", "LayoutSpec", "VAlign", "layout_card"]
+__all__ = [
+    "AdornedText",
+    "Align",
+    "Drawing",
+    "Gap",
+    "LayoutItem",
+    "LayoutSpec",
+    "VAlign",
+    "layout_card",
+]

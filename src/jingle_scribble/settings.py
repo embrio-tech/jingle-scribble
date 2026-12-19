@@ -25,11 +25,17 @@ from .domain import PaperSpec
 from .errors import ConfigError
 from .handwriting.styles import MAX_STYLE
 from .paths import config_path, output_dir
+from .render.gcode import (
+    DEFAULT_FEED_SCALE,
+    DEFAULT_MAX_FEED_RATE,
+    DEFAULT_MIN_FEED_RATE,
+)
 from .render.layout import Align
 
 ENV_PREFIX = "JINGLE_"
 API_KEY_ALIAS = "OPENROUTER_API_KEY"
 LEGACY_SPACING_KEYS = ("line_spacing", "par_spacing")
+LEGACY_DRAW_SPEED_KEY = "draw_speed"
 
 
 def migrate_legacy_spacing(data: Any) -> Any:
@@ -61,6 +67,26 @@ def migrate_legacy_spacing(data: Any) -> Any:
     return updated
 
 
+def migrate_legacy_draw_speed(data: Any) -> Any:
+    """Move legacy ``plotter.draw_speed`` into ``plotter.max_feed_rate``."""
+    if not isinstance(data, dict):
+        return data
+    plotter = data.get("plotter")
+    if isinstance(plotter, BaseModel):
+        plotter_data = plotter.model_dump()
+    elif isinstance(plotter, dict):
+        plotter_data = dict(plotter)
+    else:
+        return data
+    if LEGACY_DRAW_SPEED_KEY not in plotter_data:
+        return data
+    legacy = plotter_data.pop(LEGACY_DRAW_SPEED_KEY)
+    plotter_data.setdefault("max_feed_rate", legacy)
+    updated = dict(data)
+    updated["plotter"] = plotter_data
+    return updated
+
+
 class OpenRouterSettings(BaseModel):
     """Settings for the OpenRouter language model."""
 
@@ -73,6 +99,8 @@ class OpenRouterSettings(BaseModel):
         ]
     )
     max_tokens: int = Field(default=600, ge=1, le=8192)
+    sketch_model: str = ""
+    sketch_max_tokens: int = Field(default=4000, ge=1, le=8192)
     temperature: float = Field(default=0.7, ge=0.0, le=2.0)
     timeout: float = Field(default=60.0, gt=0.0)
     max_words: int = Field(default=160, ge=20, le=400)
@@ -107,14 +135,23 @@ class LayoutSettings(BaseModel):
     align: Align = Align.LEFT
     line_spacing: float = Field(default=1.0, gt=0.0)
     par_spacing: float = Field(default=0.5, gt=0.0)
+    embellishment_height: float = Field(default=12.0, gt=0.0)
 
 
 class PlotterSettings(BaseModel):
-    """GCODE profile settings. The defaults reproduce the legacy output."""
+    """GCODE profile settings. The defaults reproduce the legacy frame."""
 
-    draw_speed: int = Field(default=2000, ge=1)
+    feed_scale: float = Field(default=DEFAULT_FEED_SCALE, gt=0.0, allow_inf_nan=False)
+    min_feed_rate: int = Field(default=DEFAULT_MIN_FEED_RATE, ge=1)
+    max_feed_rate: int = Field(default=DEFAULT_MAX_FEED_RATE, ge=1)
     pen_up: str = "G0 Z0;"
     pen_down: str = "G0 Z5;"
+
+    @model_validator(mode="after")
+    def _check_feed_limits(self) -> PlotterSettings:
+        if self.max_feed_rate < self.min_feed_rate:
+            raise ValueError("max_feed_rate must be greater than or equal to min_feed_rate")
+        return self
 
 
 class Settings(BaseSettings):
@@ -150,8 +187,8 @@ class Settings(BaseSettings):
 
     @model_validator(mode="before")
     @classmethod
-    def _migrate_legacy_spacing(cls, data: Any) -> Any:
-        return migrate_legacy_spacing(data)
+    def _migrate_legacy_keys(cls, data: Any) -> Any:
+        return migrate_legacy_draw_speed(migrate_legacy_spacing(data))
 
     @model_validator(mode="after")
     def _apply_api_key_alias(self) -> Settings:

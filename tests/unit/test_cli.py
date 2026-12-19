@@ -1,12 +1,14 @@
 from __future__ import annotations
 
+import argparse
 import io
 from pathlib import Path
 
 import pytest
 
 from jingle_scribble import cli
-from jingle_scribble.settings import Settings
+from jingle_scribble.errors import EmbellishmentError
+from jingle_scribble.settings import OpenRouterSettings, Settings
 
 
 def _fake_model() -> object:
@@ -53,6 +55,8 @@ def test_doctor_reports_paths(
     assert "home directory:" in out
     assert "config file:" in out
     assert "draft file:" in out
+    assert "embellishments:" in out
+    assert "bundled" in out
     assert err == ""
 
 
@@ -199,3 +203,108 @@ def test_run_card_improves_when_asked(monkeypatch: pytest.MonkeyPatch, tmp_path:
     assert cli.run_card(Settings(output_dir=tmp_path), args) == 0
     assert pipeline.improved == ["hello"]
     assert (tmp_path / "card.svg").read_text("utf-8") == "HELLO"
+
+
+class FakeSketcher:
+    def __init__(self, svg: str = '<svg viewBox="0 0 50 50"></svg>') -> None:
+        self._svg = svg
+        self.closed = False
+        self.calls: list[tuple[str, str | None]] = []
+
+    async def sketch(self, name: str, prompt: str | None = None) -> str:
+        self.calls.append((name, prompt))
+        return self._svg
+
+    async def aclose(self) -> None:
+        self.closed = True
+
+
+def _sketch_args(tmp_path: Path, **overrides: object) -> argparse.Namespace:
+    values: dict[str, object] = {
+        "name": "star",
+        "prompt": None,
+        "force": False,
+        "out": tmp_path / "embellishments",
+    }
+    values.update(overrides)
+    return argparse.Namespace(**values)
+
+
+def test_parser_sketch_defaults() -> None:
+    args = cli.build_parser().parse_args(["sketch", "star"])
+    assert args.name == "star"
+    assert args.prompt is None
+    assert args.force is False
+
+
+def test_run_sketch_writes_the_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    sketcher = FakeSketcher()
+    monkeypatch.setattr(cli, "build_sketcher", lambda settings: sketcher)
+    settings = Settings(openrouter=OpenRouterSettings(api_key="key"))
+    assert cli.run_sketch(settings, _sketch_args(tmp_path)) == 0
+    path = tmp_path / "embellishments" / "star.svg"
+    assert path.exists()
+    assert sketcher.calls == [("star", None)]
+    assert sketcher.closed is True
+    assert "preview:" in capsys.readouterr().out
+
+
+def test_run_sketch_refuses_overwrite(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    sketcher = FakeSketcher()
+    monkeypatch.setattr(cli, "build_sketcher", lambda settings: sketcher)
+    path = tmp_path / "embellishments" / "star.svg"
+    path.parent.mkdir(parents=True)
+    path.write_text("old", encoding="utf-8")
+    settings = Settings(openrouter=OpenRouterSettings(api_key="key"))
+    with pytest.raises(EmbellishmentError, match="--force"):
+        cli.run_sketch(settings, _sketch_args(tmp_path))
+
+
+def test_run_sketch_force_overwrites(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    sketcher = FakeSketcher()
+    monkeypatch.setattr(cli, "build_sketcher", lambda settings: sketcher)
+    path = tmp_path / "embellishments" / "star.svg"
+    path.parent.mkdir(parents=True)
+    path.write_text("old", encoding="utf-8")
+    settings = Settings(openrouter=OpenRouterSettings(api_key="key"))
+    assert cli.run_sketch(settings, _sketch_args(tmp_path, force=True)) == 0
+    assert path.read_text(encoding="utf-8").startswith("<svg")
+
+
+def test_run_sketch_requires_a_key(tmp_path: Path) -> None:
+    with pytest.raises(EmbellishmentError, match="no API key"):
+        cli.run_sketch(Settings(), _sketch_args(tmp_path))
+
+
+def test_run_sketch_rejects_a_bad_name(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(cli, "build_sketcher", lambda settings: FakeSketcher())
+    settings = Settings(openrouter=OpenRouterSettings(api_key="key"))
+    with pytest.raises(EmbellishmentError, match="invalid embellishment name"):
+        cli.run_sketch(settings, _sketch_args(tmp_path, name="../bad"))
+
+
+class RacingSketcher(FakeSketcher):
+    def __init__(self, path: Path) -> None:
+        super().__init__()
+        self._path = path
+
+    async def sketch(self, name: str, prompt: str | None = None) -> str:
+        svg = await super().sketch(name, prompt)
+        self._path.parent.mkdir(parents=True, exist_ok=True)
+        self._path.write_text("raced", encoding="utf-8")
+        return svg
+
+
+def test_run_sketch_refuses_a_file_that_appears_during_generation(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    path = tmp_path / "embellishments" / "star.svg"
+    monkeypatch.setattr(cli, "build_sketcher", lambda settings: RacingSketcher(path))
+    settings = Settings(openrouter=OpenRouterSettings(api_key="key"))
+    with pytest.raises(EmbellishmentError, match="--force"):
+        cli.run_sketch(settings, _sketch_args(tmp_path))
+    assert path.read_text(encoding="utf-8") == "raced"

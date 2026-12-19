@@ -149,3 +149,28 @@ def test_build_improver_none_without_key() -> None:
 
 def test_build_improver_with_key() -> None:
     assert build_improver(_settings(api_key="key")) is not None
+
+
+async def test_retries_when_a_token_is_dropped() -> None:
+    chat = FakeChat([_completion("Merry Christmas"), _completion("Merry {star} Christmas")])
+    improver = _improver(chat)
+    assert await improver.improve("Merry {star} Christmas") == "Merry {star} Christmas"
+    assert len(chat.calls) == 2
+    await improver.aclose()
+
+
+async def test_raises_when_tokens_never_match() -> None:
+    chat = FakeChat([_completion("Merry Christmas")])
+    improver = _improver(chat)
+    with pytest.raises(CardTextError):
+        await improver.improve("Merry {star} Christmas")
+    assert len(chat.calls) == 2
+    await improver.aclose()
+
+
+async def test_changed_token_counts_as_invalid() -> None:
+    chat = FakeChat([_completion("Merry {heart} Christmas")])
+    improver = _improver(chat)
+    with pytest.raises(CardTextError):
+        await improver.improve("Merry {star} Christmas")
+    await improver.aclose()

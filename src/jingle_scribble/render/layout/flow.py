@@ -17,14 +17,23 @@ def line_pitch(mean_ink_height: float, scale: float) -> float:
     return mean_ink_height * scale
 
 
-def slot_tops(spacings: Sequence[float], pitch: float) -> list[float]:
-    """Return each line's top offset. A blank line advances by its spacing."""
+def item_tops(advances: Sequence[float]) -> list[float]:
+    """Return each item's top offset for advances in millimeters."""
     tops: list[float] = []
     offset = 0.0
-    for spacing in spacings:
+    for advance in advances:
         tops.append(offset)
-        offset += pitch * spacing
+        offset += advance
     return tops
+
+
+def slot_tops(spacings: Sequence[float], pitch: float = 1.0) -> list[float]:
+    """Return each line's top offset. A blank line advances by its spacing.
+
+    Each entry is multiplied by ``pitch``. For mixed content, use
+    ``item_tops`` with advances in millimeters.
+    """
+    return item_tops([pitch * spacing for spacing in spacings])
 
 
 def check_fits(view_height: float, paper: PaperSpec) -> None:
@@ -35,4 +44,4 @@ def check_fits(view_height: float, paper: PaperSpec) -> None:
         )
 
 
-__all__ = ["check_fits", "line_pitch", "slot_tops"]
+__all__ = ["check_fits", "item_tops", "line_pitch", "slot_tops"]

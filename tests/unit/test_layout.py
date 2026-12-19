@@ -7,9 +7,19 @@ from jingle_scribble.domain import PaperSpec
 from jingle_scribble.errors import CardOverflowError
 from jingle_scribble.handwriting.synthesizer import StrokeLine
 from jingle_scribble.render.geometry import Layout, PenStroke, PlacedLine, split_pen_strokes
-from jingle_scribble.render.layout import Align, LayoutSpec, VAlign, layout_card
-from jingle_scribble.render.layout.flow import slot_tops
+from jingle_scribble.render.layout import (
+    AdornedText,
+    Align,
+    Drawing,
+    Gap,
+    LayoutItem,
+    LayoutSpec,
+    VAlign,
+    layout_card,
+)
+from jingle_scribble.render.layout.flow import item_tops, slot_tops
 from jingle_scribble.render.svg import render_svg
+from jingle_scribble.text.lengths import Length, Unit
 
 BOX_WIDTH = 105.0 - 16.0
 LEFT = 16.0 / 2
@@ -58,6 +68,18 @@ def _x_extent(layout: Layout, index: int = 0) -> tuple[float, float]:
 
 def _y_top(layout: Layout, index: int = 0) -> float:
     return float(_points(layout, index)[:, 1].min())
+
+
+def _y_extent(layout: Layout, index: int = 0) -> tuple[float, float]:
+    ys = _points(layout, index)[:, 1]
+    return float(ys.min()), float(ys.max())
+
+
+def _centered_stroke(text: str, *, width: float = 10.0) -> StrokeLine:
+    coords = np.array(
+        [[0.0, -0.5, 0.0], [width / 2.0, 0.5, 0.0], [width, -0.5, 1.0]]
+    )
+    return StrokeLine(coords=coords, text=text)
 
 
 def test_layout_scales_widest_line_to_the_box() -> None:
@@ -218,3 +240,188 @@ def test_iter_strokes_yields_every_stroke() -> None:
         height=10.0,
     )
     assert len(list(layout.iter_strokes())) == 1
+
+
+def _drawing(width: float = 1.0) -> Drawing:
+    points = np.array([[-width / 2, -0.5], [0.0, 0.0], [width / 2, 0.5]])
+    return Drawing(strokes=(PenStroke(points=points),), width=width)
+
+
+def _gap(value: float, unit: Unit) -> Gap:
+    return Gap(length=Length(value=value, unit=unit))
+
+
+def test_gap_adds_the_physical_length_on_top_of_the_line_advance() -> None:
+    layout = layout_card(
+        [_stroke("one"), _gap(2.0, Unit.CM), _stroke("two")],
+        _spec(),
+    )
+    pitch = 1.0 * BOX_WIDTH / 10.0
+    delta = _y_top(layout, 1) - _y_top(layout, 0)
+    assert delta == pytest.approx(pitch + 20.0)
+
+
+def test_inch_gap_adds_25_4_mm() -> None:
+    layout = layout_card(
+        [_stroke("one"), _gap(1.0, Unit.IN), _stroke("two")],
+        _spec(),
+    )
+    pitch = 1.0 * BOX_WIDTH / 10.0
+    assert _y_top(layout, 1) - _y_top(layout, 0) == pytest.approx(pitch + 25.4)
+
+
+def test_percent_gap_follows_the_content_box() -> None:
+    paper = PaperSpec(width=105.0, height=140.0, margin=16.0)
+    items: list[LayoutItem] = [_stroke("one"), _gap(10.0, Unit.PERCENT), _stroke("two")]
+    layout = layout_card(items, _spec(paper=paper))
+    pitch = 1.0 * BOX_WIDTH / 10.0
+    assert _y_top(layout, 1) - _y_top(layout, 0) == pytest.approx(pitch + 12.4)
+
+
+def test_line_gap_uses_the_line_pitch() -> None:
+    layout = layout_card([_stroke("one"), _gap(1.0, Unit.LINE), _stroke("two")], _spec())
+    pitch = 1.0 * BOX_WIDTH / 10.0
+    assert _y_top(layout, 1) - _y_top(layout, 0) == pytest.approx(pitch * 2.0)
+
+
+def test_gap_only_card_lays_out_without_text() -> None:
+    layout = layout_card([_gap(2.0, Unit.CM)], _spec())
+    assert layout.lines == []
+    assert layout.width == 105.0
+    assert layout.height == 140.0
+
+
+def test_drawing_only_card_is_placed() -> None:
+    layout = layout_card([_drawing(width=0.5)], _spec())
+    assert len(layout.lines) == 1
+    points = _points(layout)
+    assert points[:, 0].min() == pytest.approx(LEFT)
+    assert points[:, 0].max() == pytest.approx(LEFT + 6.0)
+    assert points[:, 1].min() == pytest.approx(8.0)
+    assert points[:, 1].max() == pytest.approx(20.0)
+
+
+def test_drawing_is_not_scaled_by_the_text_policy() -> None:
+    layout = layout_card([_stroke("wide", width=100.0), _drawing(width=0.5)], _spec())
+    assert layout.lines[1].width == pytest.approx(6.0)
+
+
+def test_drawing_follows_center_alignment() -> None:
+    layout = layout_card([_drawing(width=0.5)], _spec(Align.CENTER))
+    x_min, x_max = _x_extent(layout)
+    assert (x_min + x_max) / 2.0 == pytest.approx(LEFT + BOX_WIDTH / 2.0)
+
+
+def test_drawing_follows_right_alignment() -> None:
+    layout = layout_card([_drawing(width=0.5)], _spec(Align.RIGHT))
+    _, x_max = _x_extent(layout)
+    assert x_max == pytest.approx(LEFT + BOX_WIDTH)
+
+
+def test_overflow_with_gap_raises() -> None:
+    with pytest.raises(CardOverflowError):
+        layout_card([_gap(40.0, Unit.CM)], _spec(paper=PaperSpec(height=30.0)))
+
+
+def test_embellishment_height_controls_the_drawing_size() -> None:
+    spec = LayoutSpec(paper=PaperSpec(), embellishment_height=20.0)
+    layout = layout_card([_drawing(width=0.5)], spec)
+    assert layout.lines[0].width == pytest.approx(10.0)
+    assert float(_points(layout)[:, 1].max() - _points(layout)[:, 1].min()) == pytest.approx(20.0)
+
+
+def test_item_tops_accumulates_advances_in_mm() -> None:
+    assert item_tops([10.0, 2.5, 0.0]) == [0.0, 10.0, 12.5]
+
+
+def test_zero_scale_text_is_skipped_when_a_drawing_exists() -> None:
+    zero = StrokeLine(coords=np.array([[5.0, 0.0, 1.0]]), text="x")
+    layout = layout_card([zero, _drawing()], _spec())
+    assert len(layout.lines) == 1
+
+
+def test_text_after_a_drawing_starts_below_the_drawing() -> None:
+    items: list[LayoutItem] = [
+        _centered_stroke("one"),
+        _drawing(),
+        _centered_stroke("two"),
+    ]
+    layout = layout_card(items, _spec())
+    first_bottom = _y_extent(layout, 0)[1]
+    drawing_top, drawing_bottom = _y_extent(layout, 1)
+    last_top = _y_extent(layout, 2)[0]
+    assert first_bottom <= drawing_top
+    assert drawing_bottom <= last_top + 1e-9
+
+
+def test_drawing_bbox_is_scaled_to_the_embellishment_height() -> None:
+    drawing = Drawing(
+        strokes=(PenStroke(points=np.array([[0.0, -0.4], [1.0, 0.6]])),),
+        width=1.0,
+    )
+    layout = layout_card([drawing], _spec())
+    top, bottom = _y_extent(layout)
+    assert bottom - top == pytest.approx(12.0)
+
+
+def _adorned(
+    text: str = "hello",
+    *,
+    leading: Drawing | None = None,
+    trailing: Drawing | None = None,
+) -> AdornedText:
+    return AdornedText(
+        line=_centered_stroke(text),
+        leading=leading,
+        trailing=trailing,
+    )
+
+
+def test_leading_drawing_sits_before_the_text() -> None:
+    layout = layout_card([_adorned(leading=_drawing(width=1.0))], _spec())
+    assert len(layout.lines) == 2
+    drawing_x = _x_extent(layout, 0)
+    text_x = _x_extent(layout, 1)
+    assert drawing_x[0] == pytest.approx(LEFT)
+    assert text_x[0] == pytest.approx(drawing_x[1] + 2.0)
+
+
+def test_trailing_drawing_sits_after_the_text() -> None:
+    layout = layout_card([_adorned(trailing=_drawing(width=1.0))], _spec())
+    assert len(layout.lines) == 2
+    text_x = _x_extent(layout, 0)
+    drawing_x = _x_extent(layout, 1)
+    assert drawing_x[0] == pytest.approx(text_x[1] + 2.0)
+    assert drawing_x[1] == pytest.approx(LEFT + BOX_WIDTH)
+
+
+def test_inline_drawing_shares_the_text_midline() -> None:
+    layout = layout_card([_adorned(leading=_drawing(width=1.0))], _spec())
+    drawing_top, drawing_bottom = _y_extent(layout, 0)
+    text_top, text_bottom = _y_extent(layout, 1)
+    assert drawing_top <= text_top
+    assert text_bottom <= drawing_bottom
+
+
+def test_line_after_an_adorned_line_starts_below_the_drawing() -> None:
+    items: list[LayoutItem] = [
+        _adorned(leading=_drawing(width=1.0)),
+        _centered_stroke("after"),
+    ]
+    layout = layout_card(items, _spec())
+    _, drawing_bottom = _y_extent(layout, 0)
+    text_top = _y_extent(layout, 2)[0]
+    assert drawing_bottom <= text_top + 1e-9
+
+
+def test_inline_drawings_and_text_fit_the_content_box() -> None:
+    layout = layout_card(
+        [_adorned(leading=_drawing(), trailing=_drawing())],
+        _spec(),
+    )
+    left, _right = _x_extent(layout, 0)
+    assert left == pytest.approx(LEFT)
+    text_extent = _x_extent(layout, 1)
+    trailing_extent = _x_extent(layout, 2)
+    assert text_extent[0] > left
+    assert trailing_extent[1] == pytest.approx(LEFT + BOX_WIDTH)

@@ -44,3 +44,17 @@ the tests.
 
 The handwriting model architecture follows the paper "Generating Sequences
 With Recurrent Neural Networks" by Alex Graves (2013).
+
+Sketch generation technique
+===========================
+
+The `jingle-scribble sketch` command ports the technique from SketchAgent:
+
+- Repository: https://github.com/yael-vinker/SketchAgent
+- Copyright (c) Yael Vinker and the SketchAgent authors
+- License: Apache License 2.0
+- License text: https://www.apache.org/licenses/LICENSE-2.0
+
+This project does not include the upstream code or its models. The prompt
+shape, the stroke XML format, and the Bezier fitting method come from the
+published technique.

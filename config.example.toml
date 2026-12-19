@@ -13,6 +13,8 @@ fallback_models = [
     "google/gemini-3.1-flash-lite",
 ]
 max_tokens = 600
+sketch_model = ""          # empty uses model; set a strong model id for sketches
+sketch_max_tokens = 4000
 temperature = 0.7
 timeout = 60.0
 max_words = 160
@@ -39,9 +41,12 @@ device = "cpu"            # auto, cpu, mps, or cuda
 align = "left"            # left, center, or right
 line_spacing = 1.0
 par_spacing = 0.5
+embellishment_height = 12.0   # drawing height in mm
 
 [plotter]
-draw_speed = 2000         # feed rate for the first draw move
+feed_scale = 1584.0       # model steps per minute; converts segment length to feed rate
+min_feed_rate = 100       # minimum draw feed rate in mm/min
+max_feed_rate = 2000      # maximum draw feed rate in mm/min
 pen_up = "G0 Z0;"
 pen_down = "G0 Z5;"
 

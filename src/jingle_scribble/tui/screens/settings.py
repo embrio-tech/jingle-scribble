@@ -30,7 +30,9 @@ from ...settings import (
     HandwritingSettings,
     LayoutSettings,
     OpenRouterSettings,
+    PlotterSettings,
     env_overrides,
+    migrate_legacy_draw_speed,
     migrate_legacy_spacing,
     validate_config,
 )
@@ -50,6 +52,7 @@ def _defaults() -> dict[str, Any]:
         "handwriting": HandwritingSettings().model_dump(mode="json"),
         "layout": LayoutSettings().model_dump(mode="json"),
         "cnc": CncSettings().model_dump(mode="json"),
+        "plotter": PlotterSettings().model_dump(mode="json"),
         "output_dir": None,
     }
 
@@ -80,6 +83,10 @@ class SettingsBody(Container):
                 yield Input(id="openrouter-fallback_models")
                 yield Label("Max tokens")
                 yield Input(id="openrouter-max_tokens")
+                yield Label("Sketch model (optional)")
+                yield Input(id="openrouter-sketch_model")
+                yield Label("Sketch max tokens")
+                yield Input(id="openrouter-sketch_max_tokens")
                 yield Label("Temperature")
                 yield Input(id="openrouter-temperature")
                 yield Label("Timeout (seconds)")
@@ -113,6 +120,8 @@ class SettingsBody(Container):
                 yield Input(id="layout-line_spacing")
                 yield Label("Paragraph spacing")
                 yield Input(id="layout-par_spacing")
+                yield Label("Embellishment height (mm)")
+                yield Input(id="layout-embellishment_height")
                 yield Label("Alignment")
                 yield Select(
                     ((align.value, align.value) for align in Align),
@@ -128,6 +137,12 @@ class SettingsBody(Container):
                 yield Input(id="cnc-port")
                 yield Label("Timeout (seconds)")
                 yield Input(id="cnc-timeout")
+                yield Label("Feed scale (model steps per minute)")
+                yield Input(id="plotter-feed_scale")
+                yield Label("Minimum feed rate (mm/min)")
+                yield Input(id="plotter-min_feed_rate")
+                yield Label("Maximum feed rate (mm/min)")
+                yield Input(id="plotter-max_feed_rate")
             with TabPane("Storage", id="tab-storage"):
                 yield Label("Output folder (optional)")
                 yield Input(id="output_dir")
@@ -175,7 +190,10 @@ class SettingsBody(Container):
         except StateError as error:
             self.app.notify(str(error), severity="error", timeout=10)
             file_data = {}
-        data = _deep_merge(_defaults(), migrate_legacy_spacing(file_data))
+        data = _deep_merge(
+            _defaults(),
+            migrate_legacy_draw_speed(migrate_legacy_spacing(file_data)),
+        )
         self._set_input("openrouter-api_key", _secret(data, "openrouter", "api_key"))
         self._set_input("openrouter-model", _get(data, "openrouter", "model"))
         self._set_input(
@@ -183,6 +201,14 @@ class SettingsBody(Container):
             ", ".join(_get(data, "openrouter", "fallback_models") or []),
         )
         self._set_input("openrouter-max_tokens", _get(data, "openrouter", "max_tokens"))
+        self._set_input(
+            "openrouter-sketch_model",
+            _get(data, "openrouter", "sketch_model") or "",
+        )
+        self._set_input(
+            "openrouter-sketch_max_tokens",
+            _get(data, "openrouter", "sketch_max_tokens"),
+        )
         self._set_input("openrouter-temperature", _get(data, "openrouter", "temperature"))
         self._set_input("openrouter-timeout", _get(data, "openrouter", "timeout"))
         self._set_input("openrouter-max_words", _get(data, "openrouter", "max_words"))
@@ -198,12 +224,19 @@ class SettingsBody(Container):
         self._set_input("handwriting-seed", "" if seed is None else seed)
         self._set_input("layout-line_spacing", _get(data, "layout", "line_spacing"))
         self._set_input("layout-par_spacing", _get(data, "layout", "par_spacing"))
+        self._set_input(
+            "layout-embellishment_height",
+            _get(data, "layout", "embellishment_height"),
+        )
         align = _get(data, "layout", "align") or Align.LEFT.value
         self.query_one("#layout-align", Select).value = align
         self._set_input("cnc-url", _get(data, "cnc", "url"))
         self._set_input("cnc-token", _secret(data, "cnc", "token"))
         self._set_input("cnc-port", _get(data, "cnc", "port"))
         self._set_input("cnc-timeout", _get(data, "cnc", "timeout"))
+        self._set_input("plotter-feed_scale", _get(data, "plotter", "feed_scale"))
+        self._set_input("plotter-min_feed_rate", _get(data, "plotter", "min_feed_rate"))
+        self._set_input("plotter-max_feed_rate", _get(data, "plotter", "max_feed_rate"))
         self._set_input("output_dir", data.get("output_dir") or "")
 
     def _set_input(self, widget_id: str, value: object) -> None:
@@ -217,6 +250,10 @@ class SettingsBody(Container):
                 "model": self._input("openrouter-model"),
                 "fallback_models": _split_list(self._input("openrouter-fallback_models")),
                 "max_tokens": _as_int(self._input("openrouter-max_tokens")),
+                "sketch_model": self._input("openrouter-sketch_model"),
+                "sketch_max_tokens": _as_int(
+                    self._input("openrouter-sketch_max_tokens")
+                ),
                 "temperature": _as_float(self._input("openrouter-temperature")),
                 "timeout": _as_float(self._input("openrouter-timeout")),
                 "max_words": _as_int(self._input("openrouter-max_words")),
@@ -235,6 +272,9 @@ class SettingsBody(Container):
             "layout": {
                 "line_spacing": _as_float(self._input("layout-line_spacing")),
                 "par_spacing": _as_float(self._input("layout-par_spacing")),
+                "embellishment_height": _as_float(
+                    self._input("layout-embellishment_height")
+                ),
                 "align": self.query_one("#layout-align", Select).value,
             },
             "cnc": {
@@ -242,6 +282,11 @@ class SettingsBody(Container):
                 "token": self._input("cnc-token"),
                 "port": self._input("cnc-port"),
                 "timeout": _as_float(self._input("cnc-timeout")),
+            },
+            "plotter": {
+                "feed_scale": _as_float(self._input("plotter-feed_scale")),
+                "min_feed_rate": _as_int(self._input("plotter-min_feed_rate")),
+                "max_feed_rate": _as_int(self._input("plotter-max_feed_rate")),
             },
         }
         seed = self._input("handwriting-seed")
