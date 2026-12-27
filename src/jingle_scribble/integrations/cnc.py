@@ -32,7 +32,8 @@ class CncClient:
     def __init__(self, settings: CncSettings, client: httpx.AsyncClient | None = None) -> None:
         self._settings = settings
         base_url = settings.url.rstrip("/")
-        headers = {"Authorization": f"Bearer {settings.token.get_secret_value()}"}
+        token = settings.token.get_secret_value()
+        headers = {"Authorization": f"Bearer {token}"} if token else {}
         self._client = client or httpx.AsyncClient(
             base_url=base_url, headers=headers, timeout=settings.timeout
         )
