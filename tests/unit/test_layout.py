@@ -19,7 +19,8 @@ from jingle_scribble.render.layout import (
     VAlign,
     layout_card,
 )
-from jingle_scribble.render.layout.flow import item_tops, slot_tops
+from jingle_scribble.render.layout.flow import check_fits, item_tops, slot_tops
+from jingle_scribble.render.layout.scale import FitWidest
 from jingle_scribble.render.svg import render_svg
 from jingle_scribble.text.lengths import Length, Unit
 
@@ -336,6 +337,17 @@ def test_item_tops_accumulates_advances_in_mm() -> None:
     assert item_tops([10.0, 2.5, 0.0]) == [0.0, 10.0, 12.5]
 
 
+def test_check_fits_allows_a_rounding_step_over_the_boundary() -> None:
+    paper = PaperSpec(height=23.3)
+    check_fits(23.3 + 1e-9, paper)
+
+
+def test_check_fits_still_raises_beyond_the_slack() -> None:
+    paper = PaperSpec(height=23.3)
+    with pytest.raises(CardOverflowError):
+        check_fits(23.4, paper)
+
+
 def test_zero_scale_text_is_skipped_when_a_drawing_exists() -> None:
     zero = StrokeLine(coords=np.array([[5.0, 0.0, 1.0]]), text="x")
     layout = layout_card([zero, _drawing()], _spec())
@@ -464,3 +476,95 @@ def test_adorned_text_marker_overrides_global_alignment() -> None:
     layout = layout_card([adorned], _spec(Align.RIGHT))
     left, _right = _x_extent(layout, 0)
     assert left == pytest.approx(LEFT)
+
+
+def _sized_stroke(text: str, size: float, *, width: float = 10.0) -> StrokeLine:
+    return replace(_centered_stroke(text, width=width), size=size)
+
+
+def test_default_policy_shrinks_a_tall_card_to_fit() -> None:
+    paper = PaperSpec(width=105.0, height=40.0)
+    items = [_stroke(letter) for letter in ("a", "b", "c", "d", "e")]
+    layout = layout_card(items, _spec(paper=paper))
+    assert len(layout.lines) == 5
+    bottoms = [_y_extent(layout, index)[1] for index in range(5)]
+    assert max(bottoms) <= paper.height
+
+
+def test_fit_widest_still_overflows_a_tall_card() -> None:
+    paper = PaperSpec(width=105.0, height=40.0)
+    items = [_stroke(letter) for letter in ("a", "b", "c", "d", "e")]
+    with pytest.raises(CardOverflowError):
+        layout_card(items, _spec(paper=paper), FitWidest())
+
+
+def test_overflow_raises_under_the_default_policy() -> None:
+    lines = [_stroke("a")]
+    with pytest.raises(CardOverflowError):
+        layout_card(lines, _spec(paper=PaperSpec(height=5.0)))
+
+
+def test_size_one_keeps_the_legacy_layout() -> None:
+    items = [_centered_stroke("one"), _centered_stroke("two")]
+    legacy = layout_card(items, _spec(), FitWidest())
+    sized = layout_card([_sized_stroke("one", 1.0), _sized_stroke("two", 1.0)], _spec())
+    for index in range(2):
+        assert _x_extent(legacy, index) == pytest.approx(_x_extent(sized, index))
+        assert _y_extent(legacy, index) == pytest.approx(_y_extent(sized, index))
+
+
+def test_a_larger_line_is_taller_and_wider() -> None:
+    paper = PaperSpec(width=105.0, height=300.0)
+    wide = _centered_stroke("wide", width=40.0)
+    small = _sized_stroke("sm", 1.0, width=5.0)
+    big = _sized_stroke("sm", 2.0, width=5.0)
+    plain_layout = layout_card([wide, small], _spec(paper=paper))
+    big_layout = layout_card([wide, big], _spec(paper=paper))
+    plain_height = _y_extent(plain_layout, 1)[1] - _y_extent(plain_layout, 1)[0]
+    big_height = _y_extent(big_layout, 1)[1] - _y_extent(big_layout, 1)[0]
+    assert big_height == pytest.approx(plain_height * 2.0)
+    assert big_layout.lines[1].width == pytest.approx(plain_layout.lines[1].width * 2.0)
+
+
+def test_a_larger_line_pushes_the_next_line_further_down() -> None:
+    paper = PaperSpec(width=105.0, height=300.0)
+
+    def second_top(middle_size: float) -> float:
+        items = [
+            _sized_stroke("one", 1.0, width=40.0),
+            _sized_stroke("two", middle_size, width=5.0),
+            _sized_stroke("three", 1.0, width=5.0),
+        ]
+        layout = layout_card(items, _spec(paper=paper))
+        return _y_top(layout, 2)
+
+    plain = second_top(1.0)
+    large = second_top(2.0)
+    assert large > plain
+
+
+def test_heading_line_is_taller_than_the_body() -> None:
+    paper = PaperSpec(width=105.0, height=300.0)
+    wide = _centered_stroke("wide", width=40.0)
+    title = _sized_stroke("title", 1.5, width=5.0)
+    layout = layout_card([wide, title], _spec(paper=paper))
+    body_height = _y_extent(layout, 0)[1] - _y_extent(layout, 0)[0]
+    title_height = _y_extent(layout, 1)[1] - _y_extent(layout, 1)[0]
+    assert title_height > body_height
+
+
+def test_adorned_text_with_a_size_is_taller() -> None:
+    paper = PaperSpec(width=105.0, height=300.0)
+    wide = _centered_stroke("wide", width=40.0)
+    plain = AdornedText(line=_centered_stroke("hi", width=5.0), leading=_drawing(width=0.1))
+    big = AdornedText(
+        line=replace(_centered_stroke("hi", width=5.0), size=2.0),
+        leading=_drawing(width=0.1),
+    )
+    plain_layout = layout_card([wide, plain], _spec(paper=paper))
+    big_layout = layout_card([wide, big], _spec(paper=paper))
+    plain_text = _y_extent(plain_layout, 2)
+    big_text = _y_extent(big_layout, 2)
+    plain_ink = plain_text[1] - plain_text[0]
+    big_ink = big_text[1] - big_text[0]
+    assert big_ink == pytest.approx(plain_ink * 2.0)

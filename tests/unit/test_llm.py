@@ -198,3 +198,20 @@ async def test_marker_change_counts_as_invalid() -> None:
     with pytest.raises(CardTextError):
         await improver.improve("> hello")
     await improver.aclose()
+
+
+async def test_retries_when_a_size_marker_is_dropped() -> None:
+    chat = FakeChat([_completion("hello"), _completion("^1.4^ hello")])
+    improver = _improver(chat)
+    assert await improver.improve("^1.4^ hello") == "^1.4^ hello"
+    assert len(chat.calls) == 2
+    await improver.aclose()
+
+
+async def test_added_markdown_heading_counts_as_invalid() -> None:
+    chat = FakeChat([_completion("# hello")])
+    improver = _improver(chat)
+    with pytest.raises(CardTextError):
+        await improver.improve("hello")
+    assert len(chat.calls) == 2
+    await improver.aclose()

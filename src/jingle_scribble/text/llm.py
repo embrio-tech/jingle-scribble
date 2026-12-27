@@ -9,7 +9,7 @@ from openrouter.errors import OpenRouterError
 
 from ..errors import CardTextError
 from .prompt import build_improve_messages
-from .tokens import find_align_markers, find_tokens
+from .tokens import find_align_markers, find_size_markers, find_tokens
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -49,11 +49,12 @@ class OpenRouterImprover:
         max_words = max(self._settings.max_words, len(stripped.split()))
         tokens = find_tokens(stripped)
         markers = find_align_markers(stripped)
+        sizes = find_size_markers(stripped)
         first = await self._complete(stripped, max_words)
-        if _is_valid(first, max_words, tokens, markers):
+        if _is_valid(first, max_words, tokens, markers, sizes):
             return first
         second = await self._complete(stripped, max_words)
-        if _is_valid(second, max_words, tokens, markers):
+        if _is_valid(second, max_words, tokens, markers, sizes):
             return second
         raise CardTextError("the model returned empty or invalid text after two attempts")
 
@@ -95,11 +96,13 @@ def _is_valid(
     max_words: int,
     tokens: list[str],
     markers: list[str],
+    sizes: list[str],
 ) -> bool:
-    """Return True when text is non-empty, short enough, and keeps its tokens and markers."""
+    """Return True when text keeps its length, tokens, markers, and sizes."""
     return (
         bool(text.strip())
         and len(text.split()) <= max_words
         and find_tokens(text) == tokens
         and find_align_markers(text) == markers
+        and find_size_markers(text) == sizes
     )

@@ -29,6 +29,9 @@ MARKER_TO_ALIGN: dict[str, Align] = {
     ">": Align.RIGHT,
 }
 
+# The canonical marker text, one per alignment.
+ALIGN_TEXT: dict[Align, str] = {align: marker for marker, align in MARKER_TO_ALIGN.items()}
+
 
 def split_marker(line: str) -> tuple[Align | None, str]:
     """Return the alignment a leading marker names, and the line without it.
@@ -43,4 +46,4 @@ def split_marker(line: str) -> tuple[Align | None, str]:
     return MARKER_TO_ALIGN[match.group("marker")], line[match.end() :]
 
 
-__all__ = ["ALIGN_MARKER_RE", "MARKER_TO_ALIGN", "Align", "split_marker"]
+__all__ = ["ALIGN_MARKER_RE", "ALIGN_TEXT", "MARKER_TO_ALIGN", "Align", "split_marker"]

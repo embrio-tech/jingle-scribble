@@ -21,12 +21,42 @@ def test_defaults() -> None:
     assert settings.openrouter.model == "deepseek/deepseek-v4.1-flash"
     assert settings.handwriting.device == "cpu"
     assert settings.layout.align == "left"
+    assert settings.layout.v_align == "center"
+    assert settings.layout.scale == "fit_box"
+    assert settings.layout.max_line_height_mm == 0.0
+    assert settings.layout.heading_scale == 1.5
     assert settings.layout.embellishment_height == 12.0
     assert settings.openrouter.sketch_model == ""
     assert settings.openrouter.sketch_max_tokens == 4000
     assert settings.plotter.feed_scale == 1584.0
     assert settings.plotter.min_feed_rate == 100
     assert settings.plotter.max_feed_rate == 2000
+
+
+def test_layout_v_align_env_override(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("JINGLE_LAYOUT__V_ALIGN", "bottom")
+    assert load_settings().layout.v_align == "bottom"
+
+
+def test_layout_scale_env_override(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("JINGLE_LAYOUT__SCALE", "fit_width")
+    assert load_settings().layout.scale == "fit_width"
+
+
+def test_invalid_v_align_raises(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("JINGLE_LAYOUT__V_ALIGN", "sideways")
+    with pytest.raises(ConfigError):
+        load_settings()
+
+
+def test_max_line_height_must_not_be_negative() -> None:
+    with pytest.raises(ConfigError):
+        load_settings(layout={"max_line_height_mm": -1.0})
+
+
+def test_heading_scale_must_be_in_range() -> None:
+    with pytest.raises(ConfigError):
+        load_settings(layout={"heading_scale": 9.0})
 
 
 def test_env_overrides_defaults(monkeypatch: pytest.MonkeyPatch) -> None:

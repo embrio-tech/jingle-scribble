@@ -80,3 +80,23 @@ def test_marker_with_placeholder_stays_on_the_first_line() -> None:
 def test_marker_free_multiline_output_is_unchanged() -> None:
     source = "a  b\n  c [2cm] d\n\n{star} e"
     assert sanitize(source) == "a b\nc[2cm]d\n\n{star}e"
+
+
+def test_size_marker_survives_and_stays_canonical() -> None:
+    assert sanitize("^1.4^ Hello") == "^1.4^Hello"
+
+
+def test_heading_marker_keeps_its_form() -> None:
+    assert sanitize("# Hello") == "# Hello"
+
+
+def test_size_and_align_markers_both_survive() -> None:
+    assert sanitize("<> ^2^ hi") == "<>^2^hi"
+
+
+def test_align_and_heading_markers_both_survive() -> None:
+    assert sanitize("<> # Hello") == "<># Hello"
+
+
+def test_caret_mid_line_is_dropped() -> None:
+    assert sanitize("a ^ b") == "a b"

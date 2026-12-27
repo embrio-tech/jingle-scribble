@@ -34,3 +34,8 @@ def test_system_prompt_keeps_alignment_markers() -> None:
     lowered = IMPROVE_SYSTEM_PROMPT.lower()
     assert "line-start marker" in lowered
     assert "<>" in IMPROVE_SYSTEM_PROMPT
+
+
+def test_system_prompt_keeps_size_markers() -> None:
+    assert "^N^" in IMPROVE_SYSTEM_PROMPT
+    assert "# " in IMPROVE_SYSTEM_PROMPT

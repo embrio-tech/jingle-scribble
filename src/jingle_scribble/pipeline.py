@@ -12,7 +12,7 @@ from .embellish.sketch import build_sketcher
 from .errors import CardTextError, EmbellishmentError
 from .handwriting.synthesizer import HandwritingSpec, HandwritingSynthesizer
 from .render.gcode import GcodeProfile, write_gcode
-from .render.layout import AdornedText, Gap, LayoutSpec, layout_card
+from .render.layout import AdornedText, Gap, LayoutSpec, layout_card, make_policy
 from .render.svg import SvgStyle, write_svg
 from .text.sanitize import sanitize
 from .text.tokens import DrawingItem, GapItem, TextItem, parse_items, text_lines
@@ -25,6 +25,7 @@ if TYPE_CHECKING:
     from .handwriting.synthesizer import StrokeLine
     from .render.geometry import Layout
     from .render.layout.items import Drawing, LayoutItem
+    from .render.layout.scale import ScalePolicy
     from .settings import OpenRouterSettings, Settings
     from .text.llm import TextImprover
     from .text.tokens import CardItem
@@ -55,6 +56,7 @@ class CardPipeline:
         Callable[[OpenRouterSettings], EmbellishmentSketcher | None] | None
     ) = None
     _spec: LayoutSpec = field(init=False, repr=False)
+    _policy: ScalePolicy = field(init=False, repr=False)
     _svg_style: SvgStyle = field(init=False, repr=False)
     _gcode_profile: GcodeProfile = field(init=False, repr=False)
 
@@ -62,9 +64,14 @@ class CardPipeline:
         self._spec = LayoutSpec(
             paper=self.settings.paper,
             align=self.settings.layout.align,
+            v_align=self.settings.layout.v_align,
             line_spacing=self.settings.layout.line_spacing,
             par_spacing=self.settings.layout.par_spacing,
             embellishment_height=self.settings.layout.embellishment_height,
+        )
+        self._policy = make_policy(
+            self.settings.layout.scale,
+            self.settings.layout.max_line_height_mm,
         )
         self._svg_style = SvgStyle()
         self._gcode_profile = GcodeProfile.from_settings(self.settings.plotter)
@@ -86,7 +93,11 @@ class CardPipeline:
     def content_from_text(self, text: str) -> CardContent:
         """Build card content from text."""
         clean = sanitize(text)
-        items = parse_items(clean, self.settings.paper.chars_per_line)
+        items = parse_items(
+            clean,
+            self.settings.paper.chars_per_line,
+            self.settings.layout.heading_scale,
+        )
         lines = text_lines(items)
         return CardContent(text=clean, lines=lines, items=items)
 
@@ -99,7 +110,7 @@ class CardPipeline:
             seed=self.settings.handwriting.seed,
         )
         strokes = self.synthesizer.synthesize(content.lines, spec)
-        layout = layout_card(_layout_items(content, strokes, drawings), self._spec)
+        layout = layout_card(_layout_items(content, strokes, drawings), self._spec, self._policy)
         output_dir = self.settings.resolved_output_dir()
         svg_path = write_svg(layout, output_dir / SVG_NAME, self._svg_style)
         gcode_path = write_gcode(layout, output_dir / GCODE_NAME, self._gcode_profile)
@@ -235,7 +246,11 @@ def _text_layout_items(
 ) -> list[LayoutItem]:
     placed: list[LayoutItem] = []
     for index, _line in enumerate(item.lines):
-        stroke = replace(strokes[cursor + index], align=item.align)
+        stroke = replace(
+            strokes[cursor + index],
+            align=item.align,
+            size=item.size or 1.0,
+        )
         decoration = (
             item.decorations[index] if index < len(item.decorations) else None
         )

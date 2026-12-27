@@ -23,7 +23,7 @@ from textual.widgets import (
 from ...domain import PaperSpec
 from ...errors import ConfigError, JingleScribbleError, StateError
 from ...paths import config_path, draft_path, home_dir
-from ...render.layout import Align
+from ...render.layout import Align, ScaleMode, VAlign
 from ...runtime import app_runtime
 from ...settings import (
     CncSettings,
@@ -128,6 +128,22 @@ class SettingsBody(Container):
                     id="layout-align",
                     allow_blank=False,
                 )
+                yield Label("Vertical alignment")
+                yield Select(
+                    ((v.value, v.value) for v in VAlign),
+                    id="layout-v_align",
+                    allow_blank=False,
+                )
+                yield Label("Scale")
+                yield Select(
+                    ((mode.value, mode.value) for mode in ScaleMode),
+                    id="layout-scale",
+                    allow_blank=False,
+                )
+                yield Label("Max line height (mm, 0 = off)")
+                yield Input(id="layout-max_line_height_mm")
+                yield Label("Heading scale")
+                yield Input(id="layout-heading_scale")
             with TabPane("Plotter", id="tab-cnc"):
                 yield Label("CNC URL")
                 yield Input(id="cnc-url")
@@ -230,6 +246,15 @@ class SettingsBody(Container):
         )
         align = _get(data, "layout", "align") or Align.LEFT.value
         self.query_one("#layout-align", Select).value = align
+        v_align = _get(data, "layout", "v_align") or VAlign.CENTER.value
+        self.query_one("#layout-v_align", Select).value = v_align
+        scale = _get(data, "layout", "scale") or ScaleMode.FIT_BOX.value
+        self.query_one("#layout-scale", Select).value = scale
+        self._set_input(
+            "layout-max_line_height_mm",
+            _get(data, "layout", "max_line_height_mm"),
+        )
+        self._set_input("layout-heading_scale", _get(data, "layout", "heading_scale"))
         self._set_input("cnc-url", _get(data, "cnc", "url"))
         self._set_input("cnc-token", _secret(data, "cnc", "token"))
         self._set_input("cnc-port", _get(data, "cnc", "port"))
@@ -276,6 +301,12 @@ class SettingsBody(Container):
                     self._input("layout-embellishment_height")
                 ),
                 "align": self.query_one("#layout-align", Select).value,
+                "v_align": self.query_one("#layout-v_align", Select).value,
+                "scale": self.query_one("#layout-scale", Select).value,
+                "max_line_height_mm": _as_float(
+                    self._input("layout-max_line_height_mm")
+                ),
+                "heading_scale": _as_float(self._input("layout-heading_scale")),
             },
             "cnc": {
                 "url": self._input("cnc-url"),

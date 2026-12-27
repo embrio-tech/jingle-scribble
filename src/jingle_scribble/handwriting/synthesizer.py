@@ -40,6 +40,7 @@ class StrokeLine:
     coords: NDArray[np.floating]
     text: str
     align: Align | None = None
+    size: float = 1.0
 
 
 def resolve_device(name: str) -> torch.device:

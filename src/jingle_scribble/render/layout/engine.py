@@ -7,6 +7,10 @@ text policy. A gap is a physical paper length and is never scaled either.
 
 An ``AdornedText`` line holds its drawing on the same midline. The text scale
 shrinks when a drawing would push the line past the content box.
+
+A text line can carry a ``size`` multiplier. The line draws at ``scale * size``
+and takes ``pitch * size`` of vertical room. A drawing and a gap are not
+scaled by a size marker.
 """
 
 from __future__ import annotations
@@ -20,21 +24,19 @@ from ..geometry import Layout, PenStroke, PlacedLine, split_pen_strokes
 from .align import x_offset
 from .flow import check_fits, item_tops, line_pitch
 from .items import AdornedText, Drawing, Gap
-from .metrics import measure
-from .scale import Box, FitWidest, ScalePolicy
+from .metrics import LineMetrics, measure
+from .scale import Box, FitBox, ScalePolicy
 from .spec import VAlign
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
 
     from numpy.typing import NDArray
 
     from ...handwriting.synthesizer import StrokeLine
     from .items import LayoutItem
-    from .metrics import LineMetrics
     from .spec import LayoutSpec
 
-_FIT_WIDEST = FitWidest()
 INLINE_GAP_MM = 2.0
 
 
@@ -44,10 +46,18 @@ class _TextFlow:
     pitch: float
 
 
+@dataclass(frozen=True)
+class _Frame:
+    """The paper spec and the content box, passed as one argument."""
+
+    spec: LayoutSpec
+    box: Box
+
+
 def layout_card(
     items: Sequence[LayoutItem],
     spec: LayoutSpec,
-    policy: ScalePolicy = _FIT_WIDEST,
+    policy: ScalePolicy | None = None,
 ) -> Layout:
     """Place text lines, drawings, and gaps on the paper.
 
@@ -58,10 +68,17 @@ def layout_card(
     if not items:
         return _empty_layout(spec)
 
+    if policy is None:
+        policy = FitBox()
+
     text_lines = [
         line for item in items for line in [_line_of(item)] if line is not None and line.text
     ]
-    metrics = [measure(line) for line in text_lines]
+    raw_metrics = [measure(line) for line in text_lines]
+    sizes = [line.size for line in text_lines]
+    metrics = [
+        _scaled_metrics(item, size) for item, size in zip(raw_metrics, sizes, strict=True)
+    ]
     has_block = any(
         isinstance(item, (Drawing, Gap))
         or (isinstance(item, AdornedText) and item.leading is not None)
@@ -70,28 +87,20 @@ def layout_card(
     )
 
     box = Box(width=paper.width - paper.margin, height=paper.height - paper.margin)
-    scale = policy.scale(metrics, box) if metrics else 1.0
+    mean_ink = _mean_ink_height(raw_metrics)
+    advances_at = _advances_at(items, spec, mean_ink)
+    scale = policy.scale(metrics, box, lambda s: sum(advances_at(s))) if metrics else 1.0
     scale = _inline_scale_limit(items, spec, box, scale)
     if scale <= 0.0:
         if not has_block:
             return _empty_layout(spec)
         scale = 0.0
 
-    pitch = line_pitch(_mean_ink_height(metrics), scale) if metrics else 0.0
-    advances = [
-        _advance(
-            item,
-            spec,
-            pitch,
-            items[index + 1] if index + 1 < len(items) else None,
-        )
-        for index, item in enumerate(items)
-    ]
+    advances = advances_at(scale)
     check_fits(sum(advances) + paper.margin, paper)
 
     tops = item_tops(advances)
-    origin_y = _origin_y(spec, pitch, tops, items, advances)
-    flow = _TextFlow(scale=scale, pitch=pitch)
+    origin_y = _origin_y(spec, line_pitch(mean_ink, scale), tops, items, advances)
     placed: list[PlacedLine] = []
     for item, top in zip(items, tops, strict=True):
         y = origin_y + top
@@ -99,7 +108,16 @@ def layout_card(
             placed.append(_place_drawing(item, spec, box, y))
             continue
         if isinstance(item, AdornedText):
-            placed.extend(_place_adorned(item, spec, box, flow, y))
+            pitch = _item_pitch(item, line_pitch(mean_ink, scale))
+            placed.extend(
+                _place_adorned(
+                    item,
+                    _Frame(spec, box),
+                    pitch,
+                    y,
+                    text_scale=scale * item.line.size,
+                )
+            )
             continue
         if isinstance(item, Gap) or not item.text or scale <= 0.0:
             continue
@@ -114,6 +132,52 @@ def _line_of(item: LayoutItem) -> StrokeLine | None:
     if isinstance(item, (Drawing, Gap)):
         return None
     return item
+
+
+def _scaled_metrics(item: LineMetrics, size: float) -> LineMetrics:
+    """Return metrics with the width scaled by ``size``. Height stays raw."""
+    if size == 1.0:
+        return item
+    return LineMetrics(
+        x_min=item.x_min,
+        x_max=item.x_max,
+        width=item.width * size,
+        height=item.height,
+    )
+
+
+def _item_pitch(item: LayoutItem, base_pitch: float) -> float:
+    """Return the pitch of one item. A text line scales by its ``size``."""
+    if isinstance(item, Gap):
+        return base_pitch
+    if isinstance(item, Drawing):
+        return base_pitch
+    if isinstance(item, AdornedText):
+        return base_pitch * item.line.size
+    if not item.text:
+        return base_pitch
+    return base_pitch * item.size
+
+
+def _advances_at(
+    items: Sequence[LayoutItem],
+    spec: LayoutSpec,
+    mean_ink: float,
+) -> Callable[[float], list[float]]:
+    def advances(scale: float) -> list[float]:
+        base_pitch = line_pitch(mean_ink, scale)
+        return [
+            _advance(
+                item,
+                spec,
+                _item_pitch(item, base_pitch),
+                base_pitch,
+                items[index + 1] if index + 1 < len(items) else None,
+            )
+            for index, item in enumerate(items)
+        ]
+
+    return advances
 
 
 def _inline_scale_limit(
@@ -136,10 +200,11 @@ def _inline_scale_limit(
         if item.trailing is not None:
             drawings_width += _drawing_width(item.trailing, height)
         metrics = measure(item.line)
-        if metrics.width <= 0.0:
+        effective = metrics.width * item.line.size
+        if effective <= 0.0:
             continue
         allowed = box.width - drawings_width
-        scale = min(scale, max(0.0, allowed / metrics.width))
+        scale = min(scale, max(0.0, allowed / effective))
     return scale
 
 
@@ -147,15 +212,16 @@ def _advance(
     item: LayoutItem,
     spec: LayoutSpec,
     pitch: float,
+    base_pitch: float,
     following: LayoutItem | None,
 ) -> float:
     if isinstance(item, Gap):
         content_height = spec.paper.height - spec.paper.margin
-        return item.length.to_mm(content_height, pitch)
+        return item.length.to_mm(content_height, base_pitch)
     if isinstance(item, Drawing):
-        return spec.embellishment_height + _following_ascent(following, pitch)
+        return spec.embellishment_height + _following_ascent(following, base_pitch)
     if isinstance(item, AdornedText):
-        return _adorned_height(spec, pitch) + _following_ascent(following, pitch)
+        return _adorned_height(spec, pitch) + _following_ascent(following, base_pitch)
     spacing = spec.line_spacing if item.text else spec.par_spacing
     return pitch * spacing
 
@@ -164,17 +230,17 @@ def _adorned_height(spec: LayoutSpec, pitch: float) -> float:
     return max(spec.embellishment_height, pitch * spec.line_spacing)
 
 
-def _following_ascent(following: LayoutItem | None, pitch: float) -> float:
+def _following_ascent(following: LayoutItem | None, base_pitch: float) -> float:
     """Return the space a following text line needs above its midline.
 
     A text slot anchors at the line midline. Its ink can rise half a line above
     that anchor. Without this padding, the next line covers the drawing.
     """
-    if pitch <= 0.0 or following is None:
+    if base_pitch <= 0.0 or following is None:
         return 0.0
     if isinstance(following, (AdornedText, Drawing, Gap)) or not following.text:
         return 0.0
-    return pitch / 2
+    return base_pitch * following.size / 2
 
 
 def _place_text(
@@ -185,8 +251,11 @@ def _place_text(
     midline: float,
 ) -> PlacedLine:
     item = measure(line)
-    offset = x_offset(item.width * scale, box.width, line.align or spec.align)
-    return _place_text_at(line, item, scale, offset + spec.paper.margin / 2, midline)
+    effective = scale * line.size
+    offset = x_offset(item.width * effective, box.width, line.align or spec.align)
+    return _place_text_at(
+        line, item, effective, offset + spec.paper.margin / 2, midline
+    )
 
 
 def _place_text_at(
@@ -224,16 +293,19 @@ def _place_drawing(
 
 def _place_adorned(
     item: AdornedText,
-    spec: LayoutSpec,
-    box: Box,
-    flow: _TextFlow,
+    frame: _Frame,
+    pitch: float,
     top: float,
+    *,
+    text_scale: float,
 ) -> list[PlacedLine]:
+    spec = frame.spec
+    box = frame.box
     height = spec.embellishment_height
-    line_height = _adorned_height(spec, flow.pitch)
+    line_height = _adorned_height(spec, pitch)
     midline = top + line_height / 2
     metrics = measure(item.line)
-    text_width = metrics.width * flow.scale
+    text_width = metrics.width * text_scale
     leading_width = _drawing_width(item.leading, height) if item.leading else 0.0
     trailing_width = _drawing_width(item.trailing, height) if item.trailing else 0.0
     gaps = int(item.leading is not None) + int(item.trailing is not None)
@@ -245,8 +317,8 @@ def _place_adorned(
     if item.leading is not None:
         placed.append(_drawing_at(item.leading, spec, left, midline - height / 2))
         left += leading_width + INLINE_GAP_MM
-    if item.line.text and flow.scale > 0.0:
-        placed.append(_place_text_at(item.line, metrics, flow.scale, left, midline))
+    if item.line.text and text_scale > 0.0:
+        placed.append(_place_text_at(item.line, metrics, text_scale, left, midline))
         left += text_width
     if item.trailing is not None:
         placed.append(
@@ -339,19 +411,21 @@ def _mean_ink_height(metrics: list[LineMetrics]) -> float:
 
 def _origin_y(
     spec: LayoutSpec,
-    pitch: float,
+    base_pitch: float,
     tops: list[float],
     items: Sequence[LayoutItem],
     advances: list[float],
 ) -> float:
     """Return the y of the first item's flow position, after vertical alignment."""
-    top_edge = spec.paper.margin / 2 + pitch / 2
+    first_pitch = _item_pitch(items[0], base_pitch)
+    last_pitch = _item_pitch(items[-1], base_pitch)
+    top_edge = spec.paper.margin / 2 + first_pitch / 2
     if spec.v_align is None or spec.v_align is VAlign.TOP:
         return top_edge
     content_top = top_edge
     if not isinstance(items[0], (AdornedText, Drawing, Gap)):
-        content_top = top_edge - pitch / 2
-    content_bottom = top_edge + tops[-1] + _bottom_pad(items[-1], advances[-1], pitch)
+        content_top = top_edge - first_pitch / 2
+    content_bottom = top_edge + tops[-1] + _bottom_pad(items[-1], advances[-1], last_pitch)
     usable_top = spec.paper.margin / 2
     usable_bottom = spec.paper.height - spec.paper.margin / 2
     if spec.v_align is VAlign.CENTER:

@@ -18,8 +18,9 @@ import re
 from unidecode import unidecode
 
 from ..handwriting.alphabet import is_supported
-from .align import ALIGN_MARKER_RE, Align, split_marker
+from .align import ALIGN_MARKER_RE
 from .lengths import GAP_RE
+from .size import HEADING_MARKER_RE, SIZE_MARKER_RE, split_markers
 from .tokens import EMBELLISH_RE
 
 PLACEHOLDER_RE = re.compile(r"\[.*?\]")
@@ -29,8 +30,13 @@ TOKEN_RE = re.compile(rf"{GAP_RE.pattern}|{EMBELLISH_RE.pattern}", re.IGNORECASE
 # Letters the alphabet lacks, mapped to a supported replacement.
 LETTER_REPLACEMENTS = {"Q": "q", "X": "x", "Z": "z"}
 
-# The canonical marker text, one per alignment.
-_MARKER_TEXT = {Align.LEFT: "<", Align.CENTER: "<>", Align.RIGHT: ">"}
+
+def _has_line_marker(text: str) -> bool:
+    return (
+        ALIGN_MARKER_RE.search(text) is not None
+        or SIZE_MARKER_RE.search(text) is not None
+        or HEADING_MARKER_RE.search(text) is not None
+    )
 
 
 def sanitize(text: str) -> str:
@@ -39,21 +45,22 @@ def sanitize(text: str) -> str:
     Gap and embellishment tokens are split out first and kept unchanged.
     The other steps run only on the text between the tokens.
     """
-    if ALIGN_MARKER_RE.search(text) is None:
+    if not _has_line_marker(text):
         return _sanitize_text_with_tokens(text)
     return "\n".join(_sanitize_line(line) for line in text.split("\n"))
 
 
 def _sanitize_line(line: str) -> str:
-    """Sanitize one source line, keeping a leading alignment marker.
+    """Sanitize one source line, keeping a leading align or size marker.
 
     The marker is extracted before ``unidecode`` runs, so ``«`` or ``»`` never
-    become a marker. The marker stays on the first line of the result.
+    become a marker and ``^`` is never dropped. The canonical marker stays on
+    the first line of the result. A ``# `` heading marker keeps its form, so
+    ``parse_items`` can apply ``layout.heading_scale``.
     """
-    align, rest = split_marker(line)
-    if align is None:
+    _align, _size, rest, marker = split_markers(line)
+    if marker == "":
         return _sanitize_text_with_tokens(line)
-    marker = _MARKER_TEXT[align]
     body = _sanitize_text_with_tokens(rest)
     first, separator, tail = body.partition("\n")
     if not separator:

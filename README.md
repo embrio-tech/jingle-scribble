@@ -75,9 +75,13 @@ file and keeps unknown keys, but it does not keep comments.
 | `handwriting.device` | `auto`, `cpu`, `mps`, or `cuda` | `cpu` |
 | `handwriting.seed` | optional seed for repeatable output | unset |
 | `layout.align` | default line alignment for unmarked lines, `left`, `center`, or `right` | `left` |
+| `layout.v_align` | vertical placement of the content block, `top`, `center`, or `bottom` | `center` |
+| `layout.scale` | scale policy, `fit_box` fits the height too, `fit_width` ignores it | `fit_box` |
+| `layout.max_line_height_mm` | cap on the body line height in mm, `0` is off | `0.0` |
 | `layout.line_spacing` | line spacing multiplier | `1.0` |
 | `layout.par_spacing` | paragraph spacing multiplier | `0.5` |
 | `layout.embellishment_height` | drawing height in mm | `12.0` |
+| `layout.heading_scale` | size multiplier for a `# ` heading line, `0.25` to `4.0` | `1.5` |
 | `plotter.feed_scale` | feed rate scale in model steps per minute | `1584.0` |
 | `plotter.min_feed_rate` | minimum draw feed rate in mm/min | `100` |
 | `plotter.max_feed_rate` | maximum draw feed rate in mm/min | `2000` |
@@ -120,8 +124,30 @@ that line:
 
 The marker applies to the whole source line, including its wrapped lines and
 any drawing at its edges. A marker after another character is not a marker.
-An unmarked line uses `layout.align`. Every line shares one scale, so only
-lines shorter than the widest line show the alignment.
+An unmarked line uses `layout.align`. With `layout.scale = "fit_box"` the card
+shrinks when it is taller than the paper, so a tall card fits.
+
+A size marker at the very start of a source line sets the size of that line:
+
+| Marker | Meaning |
+|---|---|
+| `^N^` | size multiplier, from `0.25` to `4.0` |
+| `# ` | heading preset, uses `layout.heading_scale` |
+
+```
+^1.4^ a larger line
+# a heading line
+<> ^1.4^ a marked line in either order
+^1.4^ <> the same line in the other order
+```
+
+A line draws at the card scale times the multiplier. Because the card shrinks
+to fit every line, a wide heading can shrink the whole card. A marked line
+wraps sooner, so the wrap width is `min(75, chars_per_line / size)`. Use one
+size marker on a line. When more than one appears, the first one wins. A value
+outside the range is clamped and the marker is used. `#` without a following
+space stays text, so `#1 fan` is unchanged. A marker alone on a line becomes a
+blank line. A drawing and a gap do not use the size marker.
 
 A drawing token between two pieces of text stays a block item. It splits the
 line, like the legacy `[name]` placeholder. A gap token is always block level.
@@ -210,8 +236,8 @@ On the editor, the keys are:
 The draft saves automatically about one second after each change. When you
 quit and start again, the draft returns.
 
-The **Settings** screen edits every parameter on five tabs: Language model,
-Paper, Handwriting, Plotter, and Storage. Save with `ctrl+s`, `enter` in an
+The **Settings** screen edits every parameter on six tabs: Language model,
+Paper, Handwriting, Layout, Plotter, and Storage. Save with `ctrl+s`, `enter` in an
 input, or the **Save settings** button. Leave with `escape` or the **Cancel**
 button. The settings take effect at once, without a restart. When an
 environment override is active, the screen shows a banner and the value you

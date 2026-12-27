@@ -11,6 +11,10 @@ if TYPE_CHECKING:
 
     from ...domain import PaperSpec
 
+# Slack in millimeters for the overflow comparison. It absorbs the float
+# rounding between the scale policy height check and this check.
+OVERFLOW_EPSILON = 1e-6
+
 
 def line_pitch(mean_ink_height: float, scale: float) -> float:
     """Return the base vertical pitch for one spacing unit."""
@@ -37,11 +41,16 @@ def slot_tops(spacings: Sequence[float], pitch: float = 1.0) -> list[float]:
 
 
 def check_fits(view_height: float, paper: PaperSpec) -> None:
-    """Raise when the estimated content height is taller than the paper."""
-    if view_height > paper.height:
+    """Raise when the estimated content height is taller than the paper.
+
+    The comparison allows ``OVERFLOW_EPSILON`` mm of slack. ``view_height`` and
+    ``paper.height`` come from different float paths, so an exact boundary can
+    differ by a rounding step. The slack is far below the output precision.
+    """
+    if view_height > paper.height + OVERFLOW_EPSILON:
         raise CardOverflowError(
             f"content is {view_height:.1f} mm tall; the paper is {paper.height:.1f} mm"
         )
 
 
-__all__ = ["check_fits", "item_tops", "line_pitch", "slot_tops"]
+__all__ = ["OVERFLOW_EPSILON", "check_fits", "item_tops", "line_pitch", "slot_tops"]

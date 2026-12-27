@@ -9,6 +9,7 @@ from jingle_scribble.text.tokens import (
     LineDecoration,
     TextItem,
     find_align_markers,
+    find_size_markers,
     find_tokens,
     parse_items,
     text_lines,
@@ -205,3 +206,48 @@ def test_find_align_markers_preserves_order() -> None:
 
 def test_marker_before_a_gap_only_line_is_ignored() -> None:
     assert parse_items("> [2cm]", 50) == [GapItem(length=Length(value=2.0, unit=Unit.CM))]
+
+
+def test_size_marker_sets_the_text_item_size() -> None:
+    assert parse_items("^1.4^ hello", 50) == [TextItem(lines=["hello"], size=1.4)]
+
+
+def test_heading_marker_uses_the_heading_scale() -> None:
+    assert parse_items("# hello", 50) == [TextItem(lines=["hello"], size=1.5)]
+
+
+def test_heading_marker_honors_a_custom_scale() -> None:
+    assert parse_items("# hello", 50, 2.0) == [TextItem(lines=["hello"], size=2.0)]
+
+
+def test_size_marker_forces_the_per_line_parser() -> None:
+    items = parse_items("^1.4^ hello", 50)
+    assert items == [TextItem(lines=["hello"], size=1.4)]
+
+
+def test_size_marker_wraps_sooner() -> None:
+    items = parse_items("^2^ one two three four", 10)
+    assert isinstance(items[0], TextItem)
+    assert items[0].size == 2.0
+    assert all(len(line) <= 5 for line in items[0].lines)
+
+
+def test_size_and_align_markers_combine_in_either_order() -> None:
+    assert parse_items("<> ^1.4^ hi", 50) == [
+        TextItem(lines=["hi"], align=Align.CENTER, size=1.4)
+    ]
+    assert parse_items("^1.4^ <> hi", 50) == [
+        TextItem(lines=["hi"], align=Align.CENTER, size=1.4)
+    ]
+
+
+def test_size_marker_on_a_drawing_only_line_is_ignored() -> None:
+    assert parse_items("^1.4^ {star}", 50) == [DrawingItem(name="star")]
+
+
+def test_size_marker_only_line_becomes_blank() -> None:
+    assert parse_items("^1.4^", 50) == [TextItem(lines=[""])]
+
+
+def test_find_size_markers_preserves_order() -> None:
+    assert find_size_markers("^1.4^ a\n# b\nplain") == ["^1.4^", "#"]

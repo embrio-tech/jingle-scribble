@@ -39,9 +39,13 @@ device = "cpu"            # auto, cpu, mps, or cuda
 
 [layout]
 align = "left"            # default for unmarked lines; left, center, or right
+v_align = "center"        # top, center, or bottom
+scale = "fit_box"         # fit_box shrinks to fit height too; fit_width ignores height
+max_line_height_mm = 0.0  # cap on the body line height in mm; 0 = no cap
 line_spacing = 1.0
 par_spacing = 0.5
 embellishment_height = 12.0   # drawing height in mm
+heading_scale = 1.5       # size multiplier for a `# ` heading line
 
 [plotter]
 feed_scale = 1584.0       # model steps per minute; converts segment length to feed rate

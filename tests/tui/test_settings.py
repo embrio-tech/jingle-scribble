@@ -40,11 +40,34 @@ async def test_prefill_from_defaults(tmp_path: Path) -> None:
         assert body.query_one("#paper-chars_per_line", Input).value == "50"
         assert body.query_one("#handwriting-device", Select).value == "cpu"
         assert body.query_one("#layout-embellishment_height", Input).value == "12.0"
+        assert body.query_one("#layout-v_align", Select).value == "center"
+        assert body.query_one("#layout-scale", Select).value == "fit_box"
+        assert body.query_one("#layout-max_line_height_mm", Input).value == "0.0"
+        assert body.query_one("#layout-heading_scale", Input).value == "1.5"
         assert body.query_one("#openrouter-sketch_model", Input).value == ""
         assert body.query_one("#openrouter-sketch_max_tokens", Input).value == "4000"
         assert body.query_one("#plotter-feed_scale", Input).value == "1584.0"
         assert body.query_one("#plotter-min_feed_rate", Input).value == "100"
         assert body.query_one("#plotter-max_feed_rate", Input).value == "2000"
+
+
+async def test_save_layout_widgets_round_trip(tmp_path: Path) -> None:
+    runtime, _, _ = build_runtime(tmp_path)
+    app = JingleScribbleApp(runtime)
+    async with app.run_test() as pilot:
+        await _open_settings(pilot)
+        body = _body(app)
+        body.query_one("#layout-v_align", Select).value = "bottom"
+        body.query_one("#layout-scale", Select).value = "fit_width"
+        body.query_one("#layout-max_line_height_mm", Input).value = "6.5"
+        body.query_one("#layout-heading_scale", Input).value = "2.0"
+        _screen(app).action_save()
+        for _ in range(6):
+            await pilot.pause()
+        assert runtime.settings.layout.v_align == "bottom"
+        assert runtime.settings.layout.scale == "fit_width"
+        assert runtime.settings.layout.max_line_height_mm == 6.5
+        assert runtime.settings.layout.heading_scale == 2.0
 
 
 async def test_prefill_migrates_legacy_draw_speed(tmp_path: Path) -> None:

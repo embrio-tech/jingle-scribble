@@ -6,6 +6,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from jingle_scribble.domain import PaperSpec
 from jingle_scribble.embellish.library import EmbellishmentLibrary
 from jingle_scribble.errors import CardTextError, EmbellishmentError
 from jingle_scribble.handwriting.synthesizer import HandwritingSpec, StrokeLine
@@ -17,6 +18,7 @@ from jingle_scribble.settings import (
     PlotterSettings,
     Settings,
 )
+from jingle_scribble.text.tokens import TextItem
 
 
 class FakeImprover:
@@ -287,3 +289,38 @@ def test_render_applies_per_line_alignment_markers(tmp_path: Path) -> None:
     right_line = np.vstack([stroke.points for stroke in result.layout.lines[1].strokes])
     assert float(right_line[:, 0].max()) == pytest.approx(left + box)
     assert float(wide[:, 0].min()) == pytest.approx(left)
+
+
+def test_render_scales_a_heading_line_larger(tmp_path: Path) -> None:
+    settings = Settings(output_dir=tmp_path, layout=LayoutSettings(align=Align.LEFT))
+    pipe = CardPipeline(settings=settings, synthesizer=FakeSynthesizer())  # type: ignore[arg-type]
+    result = pipe.render_text("body body body body\n# Title")
+    body = np.vstack([stroke.points for stroke in result.layout.lines[0].strokes])
+    title = np.vstack([stroke.points for stroke in result.layout.lines[1].strokes])
+    body_height = float(body[:, 1].max() - body[:, 1].min())
+    title_height = float(title[:, 1].max() - title[:, 1].min())
+    assert title_height > body_height
+
+
+def test_render_uses_the_configured_heading_scale(tmp_path: Path) -> None:
+    settings = Settings(
+        output_dir=tmp_path,
+        layout=LayoutSettings(align=Align.LEFT, heading_scale=2.0),
+        paper=PaperSpec(chars_per_line=20),
+    )
+    pipe = CardPipeline(settings=settings, synthesizer=FakeSynthesizer())  # type: ignore[arg-type]
+    content = pipe.content_from_text("body body\n# Title")
+    sizes = [item.size for item in content.items if isinstance(item, TextItem)]
+    assert 2.0 in sizes
+
+
+def test_render_uses_the_configured_v_align(tmp_path: Path) -> None:
+    settings = Settings(
+        output_dir=tmp_path,
+        layout=LayoutSettings(v_align="bottom"),
+        paper=PaperSpec(height=300.0),
+    )
+    pipe = CardPipeline(settings=settings, synthesizer=FakeSynthesizer())  # type: ignore[arg-type]
+    result = pipe.render_text("hi")
+    points = np.vstack([stroke.points for stroke in result.layout.lines[0].strokes])
+    assert float(points[:, 1].min()) > 100.0

@@ -18,8 +18,10 @@ import re
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
-from .align import ALIGN_MARKER_RE, Align, split_marker
+from ..handwriting.alphabet import MAX_CHAR_LEN
+from .align import ALIGN_MARKER_RE, Align
 from .lengths import GAP_RE, Length, parse_length
+from .size import HEADING_MARKER_RE, SIZE_MARKER_RE, split_markers
 from .wrap import wrap_text
 
 if TYPE_CHECKING:
@@ -46,12 +48,14 @@ class TextItem:
 
     ``decorations`` aligns with ``lines``. An empty tuple means that no line
     has an inline drawing. ``TextItem(lines=[...])`` stays equal to a block
-    without decorations.
+    without decorations. ``size`` is the per-line size multiplier, or ``None``
+    for the default size.
     """
 
     lines: list[str]
     decorations: tuple[LineDecoration, ...] = ()
     align: Align | None = None
+    size: float | None = None
 
 
 @dataclass(frozen=True)
@@ -82,22 +86,51 @@ def find_align_markers(text: str) -> list[str]:
     return [match.group("marker") for match in ALIGN_MARKER_RE.finditer(text)]
 
 
-def parse_items(clean_text: str, width: int) -> list[CardItem]:
+def find_size_markers(text: str) -> list[str]:
+    """Return every line-start size marker in order.
+
+    A heading marker is reported as its ``#`` form, an explicit marker as its
+    ``^N^`` form.
+    """
+    markers: list[tuple[int, str]] = []
+    for match in SIZE_MARKER_RE.finditer(text):
+        markers.append((match.start(), match.group(0).strip()))
+    for match in HEADING_MARKER_RE.finditer(text):
+        markers.append((match.start(), "#"))
+    markers.sort()
+    return [marker for _, marker in markers]
+
+
+def parse_items(
+    clean_text: str,
+    width: int,
+    heading_scale: float = 1.5,
+) -> list[CardItem]:
     """Split sanitized text into text blocks, drawings, and gaps.
 
     Text without a token goes through the line wrapper unchanged, so a
     text-only card keeps the legacy line list, including blank edge lines.
     With tokens, each source line is parsed on its own. A drawing token at a
     line edge attaches to the text line. An interior token stays a block item.
-    A line-start alignment marker also forces the per-line parser.
+    A line-start alignment or size marker also forces the per-line parser.
     """
-    if TOKEN_RE.search(clean_text) is None and ALIGN_MARKER_RE.search(clean_text) is None:
+    if not _needs_per_line_parse(clean_text):
         return [TextItem(lines=wrap_text(clean_text, width))]
 
     items: list[CardItem] = []
     for line in clean_text.split("\n"):
-        items.extend(_parse_line(line, width))
+        items.extend(_parse_line(line, width, heading_scale))
     return items
+
+
+def _needs_per_line_parse(text: str) -> bool:
+    """Return True when a token or a line-start marker needs the line parser."""
+    return (
+        TOKEN_RE.search(text) is not None
+        or ALIGN_MARKER_RE.search(text) is not None
+        or SIZE_MARKER_RE.search(text) is not None
+        or HEADING_MARKER_RE.search(text) is not None
+    )
 
 
 def text_lines(items: list[CardItem]) -> list[str]:
@@ -112,8 +145,9 @@ def iter_text_items(items: list[CardItem]) -> Iterator[TextItem]:
             yield item
 
 
-def _parse_line(line: str, width: int) -> list[CardItem]:
-    align, line = split_marker(line)
+def _parse_line(line: str, width: int, heading_scale: float = 1.5) -> list[CardItem]:
+    align, size, line, _marker = split_markers(line, heading_scale)
+    wrap_width = _size_wrap_width(width, size)
 
     if not line.strip():
         return [TextItem(lines=[""])]
@@ -132,7 +166,7 @@ def _parse_line(line: str, width: int) -> list[CardItem]:
     text = text.strip()
 
     if TOKEN_RE.search(text):
-        return _parse_block_items(line, width, align)
+        return _parse_block_items(line, wrap_width, align, size)
 
     if not text:
         drawings: list[CardItem] = []
@@ -142,22 +176,34 @@ def _parse_line(line: str, width: int) -> list[CardItem]:
             drawings.append(DrawingItem(name=trailing, align=align))
         return drawings
 
-    wrapped = wrap_text(text, width)
+    wrapped = wrap_text(text, wrap_width)
     if leading is None and trailing is None:
-        return [TextItem(lines=wrapped, align=align)]
+        return [TextItem(lines=wrapped, align=align, size=size)]
     decorations = [LineDecoration() for _ in wrapped]
     if leading is not None:
         decorations[0] = replace(decorations[0], leading=leading)
     if trailing is not None:
         decorations[-1] = replace(decorations[-1], trailing=trailing)
-    return [TextItem(lines=wrapped, decorations=tuple(decorations), align=align)]
+    return [TextItem(lines=wrapped, decorations=tuple(decorations), align=align, size=size)]
 
 
-def _parse_block_items(text: str, width: int, align: Align | None = None) -> list[CardItem]:
+def _size_wrap_width(width: int, size: float | None) -> int:
+    """Return the wrap width for a size. A larger size wraps sooner."""
+    if size is None or size == 1.0:
+        return width
+    return max(1, min(MAX_CHAR_LEN, int(width / size)))
+
+
+def _parse_block_items(
+    text: str,
+    width: int,
+    align: Align | None = None,
+    size: float | None = None,
+) -> list[CardItem]:
     items: list[CardItem] = []
     position = 0
     for match in TOKEN_RE.finditer(text):
-        _append_text(items, text[position : match.start()], width, align)
+        _append_text(items, text[position : match.start()], width, align, size)
         token = match.group(0)
         length = parse_length(token)
         if length is not None:
@@ -167,7 +213,7 @@ def _parse_block_items(text: str, width: int, align: Align | None = None) -> lis
             if name_match is not None:
                 items.append(DrawingItem(name=name_match.group(1), align=align))
         position = match.end()
-    _append_text(items, text[position:], width, align)
+    _append_text(items, text[position:], width, align, size)
     return items
 
 
@@ -176,13 +222,14 @@ def _append_text(
     segment: str,
     width: int,
     align: Align | None = None,
+    size: float | None = None,
 ) -> None:
     segment = segment.strip()
     if not segment:
         return
     lines = wrap_text(segment, width)
     if lines:
-        items.append(TextItem(lines=lines, align=align))
+        items.append(TextItem(lines=lines, align=align, size=size))
 
 
 __all__ = [
@@ -196,6 +243,7 @@ __all__ = [
     "LineDecoration",
     "TextItem",
     "find_align_markers",
+    "find_size_markers",
     "find_tokens",
     "iter_text_items",
     "parse_items",

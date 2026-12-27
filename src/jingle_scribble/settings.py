@@ -30,7 +30,8 @@ from .render.gcode import (
     DEFAULT_MAX_FEED_RATE,
     DEFAULT_MIN_FEED_RATE,
 )
-from .render.layout import Align
+from .render.layout import Align, ScaleMode, VAlign
+from .text.size import MAX_SIZE, MIN_SIZE
 
 ENV_PREFIX = "JINGLE_"
 API_KEY_ALIAS = "OPENROUTER_API_KEY"
@@ -133,9 +134,13 @@ class LayoutSettings(BaseModel):
     """Alignment and vertical spacing settings for the layout engine."""
 
     align: Align = Align.LEFT
+    v_align: VAlign = VAlign.CENTER
+    scale: ScaleMode = ScaleMode.FIT_BOX
+    max_line_height_mm: float = Field(default=0.0, ge=0.0)
     line_spacing: float = Field(default=1.0, gt=0.0)
     par_spacing: float = Field(default=0.5, gt=0.0)
     embellishment_height: float = Field(default=12.0, gt=0.0)
+    heading_scale: float = Field(default=1.5, ge=MIN_SIZE, le=MAX_SIZE)
 
 
 class PlotterSettings(BaseModel):
