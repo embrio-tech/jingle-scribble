@@ -185,7 +185,7 @@ def _place_text(
     midline: float,
 ) -> PlacedLine:
     item = measure(line)
-    offset = x_offset(item.width * scale, box.width, spec.align)
+    offset = x_offset(item.width * scale, box.width, line.align or spec.align)
     return _place_text_at(line, item, scale, offset + spec.paper.margin / 2, midline)
 
 
@@ -218,7 +218,7 @@ def _place_drawing(
     top: float,
 ) -> PlacedLine:
     width = _drawing_width(drawing, spec.embellishment_height)
-    offset = x_offset(width, box.width, spec.align)
+    offset = x_offset(width, box.width, drawing.align or spec.align)
     return _drawing_at(drawing, spec, offset + spec.paper.margin / 2, top)
 
 
@@ -238,7 +238,7 @@ def _place_adorned(
     trailing_width = _drawing_width(item.trailing, height) if item.trailing else 0.0
     gaps = int(item.leading is not None) + int(item.trailing is not None)
     composite = leading_width + trailing_width + text_width + gaps * INLINE_GAP_MM
-    offset = x_offset(composite, box.width, spec.align)
+    offset = x_offset(composite, box.width, item.align or spec.align)
     left = spec.paper.margin / 2 + offset
 
     placed: list[PlacedLine] = []

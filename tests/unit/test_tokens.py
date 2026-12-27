@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from jingle_scribble.text.align import Align
 from jingle_scribble.text.lengths import Length, Unit
 from jingle_scribble.text.sanitize import sanitize
 from jingle_scribble.text.tokens import (
@@ -7,6 +8,7 @@ from jingle_scribble.text.tokens import (
     GapItem,
     LineDecoration,
     TextItem,
+    find_align_markers,
     find_tokens,
     parse_items,
     text_lines,
@@ -158,3 +160,48 @@ def test_interior_drawing_remains_a_block() -> None:
         DrawingItem(name="cat"),
         TextItem(lines=["more"]),
     ]
+
+
+def test_marker_forces_the_per_line_parser() -> None:
+    items = parse_items("> hello", 50)
+    assert items == [TextItem(lines=["hello"], align=Align.RIGHT)]
+
+
+def test_marker_applies_to_every_wrapped_line() -> None:
+    items = parse_items("<> one two three four", 9)
+    assert items == [TextItem(lines=["one two", "three", "four"], align=Align.CENTER)]
+
+
+def test_marker_with_leading_and_trailing_drawings() -> None:
+    items = parse_items("<> {cat} hello {balloon}", 50)
+    assert items == [
+        TextItem(
+            lines=["hello"],
+            decorations=(LineDecoration(leading="cat", trailing="balloon"),),
+            align=Align.CENTER,
+        )
+    ]
+
+
+def test_marker_on_a_drawing_only_line() -> None:
+    assert parse_items("<> {star}", 50) == [DrawingItem(name="star", align=Align.CENTER)]
+
+
+def test_marker_on_an_interior_token_line() -> None:
+    assert parse_items("> a {star} b", 50) == [
+        TextItem(lines=["a"], align=Align.RIGHT),
+        DrawingItem(name="star", align=Align.RIGHT),
+        TextItem(lines=["b"], align=Align.RIGHT),
+    ]
+
+
+def test_marker_only_line_becomes_blank() -> None:
+    assert parse_items("<>", 50) == [TextItem(lines=[""])]
+
+
+def test_find_align_markers_preserves_order() -> None:
+    assert find_align_markers("> a\n<> b\nplain") == [">", "<>"]
+
+
+def test_marker_before_a_gap_only_line_is_ignored() -> None:
+    assert parse_items("> [2cm]", 50) == [GapItem(length=Length(value=2.0, unit=Unit.CM))]

@@ -275,3 +275,15 @@ def test_render_places_a_trailing_drawing_on_the_text_line(tmp_path: Path) -> No
     drawing_top, drawing_bottom = _y_extent(result.layout, 1)
     assert drawing_top <= text_top
     assert text_bottom <= drawing_bottom
+
+
+def test_render_applies_per_line_alignment_markers(tmp_path: Path) -> None:
+    left = 16.0 / 2
+    box = 105.0 - 16.0
+    settings = Settings(output_dir=tmp_path, layout=LayoutSettings(align=Align.LEFT))
+    pipe = CardPipeline(settings=settings, synthesizer=FakeSynthesizer())  # type: ignore[arg-type]
+    result = pipe.render_text("wide wide wide\n> hi")
+    wide = np.vstack([stroke.points for stroke in result.layout.lines[0].strokes])
+    right_line = np.vstack([stroke.points for stroke in result.layout.lines[1].strokes])
+    assert float(right_line[:, 0].max()) == pytest.approx(left + box)
+    assert float(wide[:, 0].min()) == pytest.approx(left)

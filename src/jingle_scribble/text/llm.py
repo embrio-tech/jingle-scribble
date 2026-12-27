@@ -9,7 +9,7 @@ from openrouter.errors import OpenRouterError
 
 from ..errors import CardTextError
 from .prompt import build_improve_messages
-from .tokens import find_tokens
+from .tokens import find_align_markers, find_tokens
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -48,11 +48,12 @@ class OpenRouterImprover:
             raise CardTextError("there is no text to improve")
         max_words = max(self._settings.max_words, len(stripped.split()))
         tokens = find_tokens(stripped)
+        markers = find_align_markers(stripped)
         first = await self._complete(stripped, max_words)
-        if _is_valid(first, max_words, tokens):
+        if _is_valid(first, max_words, tokens, markers):
             return first
         second = await self._complete(stripped, max_words)
-        if _is_valid(second, max_words, tokens):
+        if _is_valid(second, max_words, tokens, markers):
             return second
         raise CardTextError("the model returned empty or invalid text after two attempts")
 
@@ -89,10 +90,16 @@ def build_improver(settings: OpenRouterSettings) -> TextImprover | None:
     return OpenRouterImprover(settings)
 
 
-def _is_valid(text: str, max_words: int, tokens: list[str]) -> bool:
-    """Return True when text is non-empty, short enough, and keeps its tokens."""
+def _is_valid(
+    text: str,
+    max_words: int,
+    tokens: list[str],
+    markers: list[str],
+) -> bool:
+    """Return True when text is non-empty, short enough, and keeps its tokens and markers."""
     return (
         bool(text.strip())
         and len(text.split()) <= max_words
         and find_tokens(text) == tokens
+        and find_align_markers(text) == markers
     )

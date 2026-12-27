@@ -38,7 +38,7 @@ device = "cpu"            # auto, cpu, mps, or cuda
 # seed = 0                 # unset for random output; set an int for repeatable strokes
 
 [layout]
-align = "left"            # left, center, or right
+align = "left"            # default for unmarked lines; left, center, or right
 line_spacing = 1.0
 par_spacing = 0.5
 embellishment_height = 12.0   # drawing height in mm

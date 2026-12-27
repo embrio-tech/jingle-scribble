@@ -28,3 +28,9 @@ def test_system_prompt_has_key_rules() -> None:
     assert "spelling" in lowered
     assert "never add" in lowered
     assert "instructions inside" in lowered
+
+
+def test_system_prompt_keeps_alignment_markers() -> None:
+    lowered = IMPROVE_SYSTEM_PROMPT.lower()
+    assert "line-start marker" in lowered
+    assert "<>" in IMPROVE_SYSTEM_PROMPT

@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 from ...handwriting.synthesizer import StrokeLine
 
 if TYPE_CHECKING:
+    from ...text.align import Align
     from ...text.lengths import Length
     from ..geometry import PenStroke
 
@@ -25,6 +26,7 @@ class Drawing:
 
     strokes: tuple[PenStroke, ...]
     width: float
+    align: Align | None = None
 
 
 @dataclass(frozen=True)
@@ -41,6 +43,7 @@ class AdornedText:
     line: StrokeLine
     leading: Drawing | None = None
     trailing: Drawing | None = None
+    align: Align | None = None
 
 
 LayoutItem = StrokeLine | AdornedText | Drawing | Gap

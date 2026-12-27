@@ -174,3 +174,27 @@ async def test_changed_token_counts_as_invalid() -> None:
     with pytest.raises(CardTextError):
         await improver.improve("Merry {star} Christmas")
     await improver.aclose()
+
+
+async def test_retries_when_a_marker_is_dropped() -> None:
+    chat = FakeChat([_completion("hello there"), _completion("> hello there")])
+    improver = _improver(chat)
+    assert await improver.improve("> hello there") == "> hello there"
+    assert len(chat.calls) == 2
+    await improver.aclose()
+
+
+async def test_moved_marker_counts_as_invalid() -> None:
+    chat = FakeChat([_completion("hello > there")])
+    improver = _improver(chat)
+    with pytest.raises(CardTextError):
+        await improver.improve("> hello there")
+    await improver.aclose()
+
+
+async def test_marker_change_counts_as_invalid() -> None:
+    chat = FakeChat([_completion("< hello")])
+    improver = _improver(chat)
+    with pytest.raises(CardTextError):
+        await improver.improve("> hello")
+    await improver.aclose()

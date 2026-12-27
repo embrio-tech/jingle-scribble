@@ -18,6 +18,7 @@ from .weights import load_model
 if TYPE_CHECKING:
     from numpy.typing import NDArray
 
+    from ..text.align import Align
     from .model import LSTMAttentionCell
 
 DEVICES = ("auto", "cpu", "mps", "cuda")
@@ -38,6 +39,7 @@ class StrokeLine:
 
     coords: NDArray[np.floating]
     text: str
+    align: Align | None = None
 
 
 def resolve_device(name: str) -> torch.device:

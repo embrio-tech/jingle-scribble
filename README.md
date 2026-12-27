@@ -74,7 +74,7 @@ file and keeps unknown keys, but it does not keep comments.
 | `handwriting.bias` | sampling bias, 0 to 5 | `0.6` |
 | `handwriting.device` | `auto`, `cpu`, `mps`, or `cuda` | `cpu` |
 | `handwriting.seed` | optional seed for repeatable output | unset |
-| `layout.align` | line alignment, `left`, `center`, or `right` | `left` |
+| `layout.align` | default line alignment for unmarked lines, `left`, `center`, or `right` | `left` |
 | `layout.line_spacing` | line spacing multiplier | `1.0` |
 | `layout.par_spacing` | paragraph spacing multiplier | `0.5` |
 | `layout.embellishment_height` | drawing height in mm | `12.0` |
@@ -102,6 +102,27 @@ draw a balloon at the end {balloon}
 {cat} hello {balloon}
 ```
 
+An alignment marker at the very start of a source line sets the alignment of
+that line:
+
+| Marker | Alignment |
+|---|---|
+| `<` | left |
+| `<>` | center |
+| `>` | right |
+
+```
+> right aligned line
+<> centered line
+< left aligned line
+<> {star} a marked line with a drawing {star}
+```
+
+The marker applies to the whole source line, including its wrapped lines and
+any drawing at its edges. A marker after another character is not a marker.
+An unmarked line uses `layout.align`. Every line shares one scale, so only
+lines shorter than the widest line show the alignment.
+
 A drawing token between two pieces of text stays a block item. It splits the
 line, like the legacy `[name]` placeholder. A gap token is always block level.
 The text shrinks when an inline drawing would push the line past the content
@@ -124,7 +145,8 @@ box and overflows when text is also present. When the card has no text lines,
 `ln` resolves to 0. An invalid token, such as
 `[2 cms]`, falls back to the legacy newline behavior.
 
-A drawing is `layout.embellishment_height` tall and follows `layout.align`.
+A drawing is `layout.embellishment_height` tall and follows the line marker,
+else `layout.align`.
 The library checks the user folder `~/.jingle-scribble/embellishments/` first,
 then the bundled folder. When a name is missing and an API key is configured,
 `Draw card` generates the sketch, writes `NAME.svg` to the user folder, and

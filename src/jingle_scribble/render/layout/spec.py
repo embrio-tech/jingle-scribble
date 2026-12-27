@@ -7,14 +7,9 @@ from enum import StrEnum
 from pydantic import BaseModel, ConfigDict, Field
 
 from ...domain import PaperSpec  # noqa: TC001
+from ...text.align import Align
 
-
-class Align(StrEnum):
-    """Horizontal alignment inside the content box."""
-
-    LEFT = "left"
-    CENTER = "center"
-    RIGHT = "right"
+__all__ = ["Align", "LayoutSpec", "VAlign"]
 
 
 class VAlign(StrEnum):
@@ -36,6 +31,3 @@ class LayoutSpec(BaseModel):
     par_spacing: float = Field(default=0.5, gt=0.0)
     embellishment_height: float = Field(default=12.0, gt=0.0)
     v_align: VAlign | None = None
-
-
-__all__ = ["Align", "LayoutSpec", "VAlign"]

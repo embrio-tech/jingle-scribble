@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 from jingle_scribble.handwriting.alphabet import is_supported
 from jingle_scribble.text.sanitize import sanitize
 
@@ -51,3 +53,30 @@ def test_invalid_embellishment_name_drops_the_braces() -> None:
 
 def test_gap_token_inside_text_is_not_transliterated() -> None:
     assert sanitize("[1,5cm]") == "[1,5cm]"
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("> hello", ">hello"),
+        ("<> hello", "<>hello"),
+        ("<   hello", "<hello"),
+        ("> a\n< b", ">a\n<b"),
+        ("<> {star} hi", "<>{star}hi"),
+    ],
+)
+def test_alignment_marker_survives(source: str, expected: str) -> None:
+    assert sanitize(source) == expected
+
+
+def test_guillemets_do_not_become_a_marker() -> None:
+    assert sanitize("«quoted»") == "quoted"
+
+
+def test_marker_with_placeholder_stays_on_the_first_line() -> None:
+    assert sanitize("> [name] hello") == ">\nhello"
+
+
+def test_marker_free_multiline_output_is_unchanged() -> None:
+    source = "a  b\n  c [2cm] d\n\n{star} e"
+    assert sanitize(source) == "a b\nc[2cm]d\n\n{star}e"

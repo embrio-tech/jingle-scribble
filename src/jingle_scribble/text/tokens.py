@@ -7,6 +7,9 @@ a text line.
 A drawing token at the start or the end of a source line attaches to that
 line. The layout puts the drawing beside the text. A token between two pieces
 of text stays a block item and splits the line.
+
+An alignment marker at the start of a source line (``<``, ``<>`` or ``>``)
+sets the alignment of every item the line produces.
 """
 
 from __future__ import annotations
@@ -15,6 +18,7 @@ import re
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
+from .align import ALIGN_MARKER_RE, Align, split_marker
 from .lengths import GAP_RE, Length, parse_length
 from .wrap import wrap_text
 
@@ -47,6 +51,7 @@ class TextItem:
 
     lines: list[str]
     decorations: tuple[LineDecoration, ...] = ()
+    align: Align | None = None
 
 
 @dataclass(frozen=True)
@@ -54,6 +59,7 @@ class DrawingItem:
     """One hand-drawn embellishment by name."""
 
     name: str
+    align: Align | None = None
 
 
 @dataclass(frozen=True)
@@ -71,6 +77,11 @@ def find_tokens(text: str) -> list[str]:
     return [match.group(0) for match in TOKEN_RE.finditer(text)]
 
 
+def find_align_markers(text: str) -> list[str]:
+    """Return every line-start alignment marker in order."""
+    return [match.group("marker") for match in ALIGN_MARKER_RE.finditer(text)]
+
+
 def parse_items(clean_text: str, width: int) -> list[CardItem]:
     """Split sanitized text into text blocks, drawings, and gaps.
 
@@ -78,8 +89,9 @@ def parse_items(clean_text: str, width: int) -> list[CardItem]:
     text-only card keeps the legacy line list, including blank edge lines.
     With tokens, each source line is parsed on its own. A drawing token at a
     line edge attaches to the text line. An interior token stays a block item.
+    A line-start alignment marker also forces the per-line parser.
     """
-    if TOKEN_RE.search(clean_text) is None:
+    if TOKEN_RE.search(clean_text) is None and ALIGN_MARKER_RE.search(clean_text) is None:
         return [TextItem(lines=wrap_text(clean_text, width))]
 
     items: list[CardItem] = []
@@ -101,6 +113,8 @@ def iter_text_items(items: list[CardItem]) -> Iterator[TextItem]:
 
 
 def _parse_line(line: str, width: int) -> list[CardItem]:
+    align, line = split_marker(line)
+
     if not line.strip():
         return [TextItem(lines=[""])]
 
@@ -118,32 +132,32 @@ def _parse_line(line: str, width: int) -> list[CardItem]:
     text = text.strip()
 
     if TOKEN_RE.search(text):
-        return _parse_block_items(line, width)
+        return _parse_block_items(line, width, align)
 
     if not text:
         drawings: list[CardItem] = []
         if leading is not None:
-            drawings.append(DrawingItem(name=leading))
+            drawings.append(DrawingItem(name=leading, align=align))
         if trailing is not None:
-            drawings.append(DrawingItem(name=trailing))
+            drawings.append(DrawingItem(name=trailing, align=align))
         return drawings
 
     wrapped = wrap_text(text, width)
     if leading is None and trailing is None:
-        return [TextItem(lines=wrapped)]
+        return [TextItem(lines=wrapped, align=align)]
     decorations = [LineDecoration() for _ in wrapped]
     if leading is not None:
         decorations[0] = replace(decorations[0], leading=leading)
     if trailing is not None:
         decorations[-1] = replace(decorations[-1], trailing=trailing)
-    return [TextItem(lines=wrapped, decorations=tuple(decorations))]
+    return [TextItem(lines=wrapped, decorations=tuple(decorations), align=align)]
 
 
-def _parse_block_items(text: str, width: int) -> list[CardItem]:
+def _parse_block_items(text: str, width: int, align: Align | None = None) -> list[CardItem]:
     items: list[CardItem] = []
     position = 0
     for match in TOKEN_RE.finditer(text):
-        _append_text(items, text[position : match.start()], width)
+        _append_text(items, text[position : match.start()], width, align)
         token = match.group(0)
         length = parse_length(token)
         if length is not None:
@@ -151,19 +165,24 @@ def _parse_block_items(text: str, width: int) -> list[CardItem]:
         else:
             name_match = EMBELLISH_RE.fullmatch(token.lower())
             if name_match is not None:
-                items.append(DrawingItem(name=name_match.group(1)))
+                items.append(DrawingItem(name=name_match.group(1), align=align))
         position = match.end()
-    _append_text(items, text[position:], width)
+    _append_text(items, text[position:], width, align)
     return items
 
 
-def _append_text(items: list[CardItem], segment: str, width: int) -> None:
+def _append_text(
+    items: list[CardItem],
+    segment: str,
+    width: int,
+    align: Align | None = None,
+) -> None:
     segment = segment.strip()
     if not segment:
         return
     lines = wrap_text(segment, width)
     if lines:
-        items.append(TextItem(lines=lines))
+        items.append(TextItem(lines=lines, align=align))
 
 
 __all__ = [
@@ -176,6 +195,7 @@ __all__ = [
     "GapItem",
     "LineDecoration",
     "TextItem",
+    "find_align_markers",
     "find_tokens",
     "iter_text_items",
     "parse_items",

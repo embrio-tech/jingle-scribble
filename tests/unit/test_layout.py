@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from dataclasses import replace
+
 import numpy as np
 import pytest
 
@@ -425,3 +427,40 @@ def test_inline_drawings_and_text_fit_the_content_box() -> None:
     trailing_extent = _x_extent(layout, 2)
     assert text_extent[0] > left
     assert trailing_extent[1] == pytest.approx(LEFT + BOX_WIDTH)
+
+
+def test_line_marker_overrides_global_left_with_center() -> None:
+    marked = replace(_stroke("narrow", width=4.0), align=Align.CENTER)
+    layout = layout_card([_stroke("wide"), marked], _spec(Align.LEFT))
+    scaled_width = 4.0 * BOX_WIDTH / 10.0
+    x_min, x_max = _x_extent(layout, 1)
+    assert x_min == pytest.approx(LEFT + (BOX_WIDTH - scaled_width) / 2.0)
+    assert x_max == pytest.approx(LEFT + (BOX_WIDTH + scaled_width) / 2.0)
+
+
+def test_line_marker_forces_left_under_a_global_right() -> None:
+    marked = replace(_stroke("narrow", width=4.0), align=Align.LEFT)
+    layout = layout_card([_stroke("wide"), marked], _spec(Align.RIGHT))
+    x_min, _x_max = _x_extent(layout, 1)
+    assert x_min == pytest.approx(LEFT)
+
+
+def test_line_marker_right_under_global_left() -> None:
+    marked = replace(_stroke("narrow", width=4.0), align=Align.RIGHT)
+    layout = layout_card([_stroke("wide"), marked], _spec(Align.LEFT))
+    _x_min, x_max = _x_extent(layout, 1)
+    assert x_max == pytest.approx(LEFT + BOX_WIDTH)
+
+
+def test_drawing_marker_overrides_global_alignment() -> None:
+    drawing = replace(_drawing(width=0.5), align=Align.CENTER)
+    layout = layout_card([drawing], _spec(Align.LEFT))
+    x_min, x_max = _x_extent(layout)
+    assert (x_min + x_max) / 2.0 == pytest.approx(LEFT + BOX_WIDTH / 2.0)
+
+
+def test_adorned_text_marker_overrides_global_alignment() -> None:
+    adorned = replace(_adorned(trailing=_drawing(width=1.0)), align=Align.LEFT)
+    layout = layout_card([adorned], _spec(Align.RIGHT))
+    left, _right = _x_extent(layout, 0)
+    assert left == pytest.approx(LEFT)

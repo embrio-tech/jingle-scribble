@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
 from .domain import CardContent
@@ -209,7 +209,7 @@ def _layout_items(
             items.append(Gap(length=item.length))
             continue
         if isinstance(item, DrawingItem):
-            items.append(drawings[item.name])
+            items.append(replace(drawings[item.name], align=item.align))
     return items
 
 
@@ -235,7 +235,7 @@ def _text_layout_items(
 ) -> list[LayoutItem]:
     placed: list[LayoutItem] = []
     for index, _line in enumerate(item.lines):
-        stroke = strokes[cursor + index]
+        stroke = replace(strokes[cursor + index], align=item.align)
         decoration = (
             item.decorations[index] if index < len(item.decorations) else None
         )
@@ -257,6 +257,7 @@ def _text_layout_items(
                     if decoration.trailing is not None
                     else None
                 ),
+                align=item.align,
             )
         )
     return placed
