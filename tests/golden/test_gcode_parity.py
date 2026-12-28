@@ -9,6 +9,7 @@ import pytest
 
 from jingle_scribble.render.gcode import GcodeProfile, render_gcode
 from jingle_scribble.render.geometry import Layout, PenStroke, PlacedLine
+from jingle_scribble.settings import PlotterSettings
 
 GOLDEN = Path(__file__).resolve().parent / "sample.gcode"
 
@@ -72,6 +73,13 @@ def test_gcode_grammar_and_flip() -> None:
 def test_empty_layout_only_header_and_footer() -> None:
     text = render_gcode(Layout(lines=[], width=105.0, height=140.0))
     assert text == "G90;\nG0 Z0;\nG0 Z0;\nG0 X0 Y0 Z0;\n"
+
+
+def test_profile_from_settings_uses_the_pen_down_coordinate() -> None:
+    profile = GcodeProfile.from_settings(PlotterSettings(pen_down=7.5))
+    text = render_gcode(_single_stroke((0, 0), (3, 4)), profile)
+    assert "G0 Z7.5;" in text
+    assert "G0 Z0;" in text
 
 
 def test_profile_overrides_commands_and_speed() -> None:

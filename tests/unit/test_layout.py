@@ -85,6 +85,48 @@ def _centered_stroke(text: str, *, width: float = 10.0) -> StrokeLine:
     return StrokeLine(coords=coords, text=text)
 
 
+def _raised_stroke(text: str, *, width: float = 10.0, height: float = 1.0) -> StrokeLine:
+    """A centered line whose ink is ``height`` tall, for overlap checks."""
+    top = -height / 2.0
+    bottom = height / 2.0
+    coords = np.array(
+        [[0.0, top, 0.0], [width / 2.0, bottom, 0.0], [width, top, 1.0]]
+    )
+    return StrokeLine(coords=coords, text=text)
+
+
+def test_tall_lines_do_not_overlap_their_neighbors() -> None:
+    paper = PaperSpec(width=105.0, height=300.0)
+    items = [
+        _raised_stroke("one", height=1.0),
+        _raised_stroke("two", height=3.0),
+        _raised_stroke("three", height=1.0),
+        _raised_stroke("four", height=2.0),
+    ]
+    layout = layout_card(items, _spec(paper=paper))
+    bottoms = [_y_extent(layout, index)[1] for index in range(4)]
+    tops = [_y_extent(layout, index)[0] for index in range(4)]
+    for index in range(1, 4):
+        assert tops[index] >= bottoms[index - 1] - 1e-9
+
+
+def test_a_taller_line_pushes_the_pitch_for_every_line() -> None:
+    paper = PaperSpec(width=105.0, height=300.0)
+    short = [_centered_stroke(letter) for letter in ("a", "b", "c")]
+    with_tall = [
+        _centered_stroke("a"),
+        _raised_stroke("b", height=3.0),
+        _centered_stroke("c"),
+    ]
+    short_gap = _y_top(layout_card(short, _spec(paper=paper)), 2) - _y_top(
+        layout_card(short, _spec(paper=paper)), 1
+    )
+    tall_gap = _y_top(layout_card(with_tall, _spec(paper=paper)), 2) - _y_top(
+        layout_card(with_tall, _spec(paper=paper)), 1
+    )
+    assert tall_gap > short_gap
+
+
 def test_layout_scales_widest_line_to_the_box() -> None:
     layout = layout_card([_stroke("hello")], _spec())
     assert layout.lines[0].width == pytest.approx(BOX_WIDTH)

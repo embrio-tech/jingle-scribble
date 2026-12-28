@@ -31,6 +31,8 @@ from ...settings import (
     LayoutSettings,
     OpenRouterSettings,
     PlotterSettings,
+    SenderKind,
+    UgsSettings,
     env_overrides,
     migrate_legacy_draw_speed,
     migrate_legacy_spacing,
@@ -51,7 +53,9 @@ def _defaults() -> dict[str, Any]:
         "paper": PaperSpec().model_dump(mode="json"),
         "handwriting": HandwritingSettings().model_dump(mode="json"),
         "layout": LayoutSettings().model_dump(mode="json"),
+        "sender": SenderKind.CNCJS.value,
         "cnc": CncSettings().model_dump(mode="json"),
+        "ugs": UgsSettings().model_dump(mode="json"),
         "plotter": PlotterSettings().model_dump(mode="json"),
         "output_dir": None,
     }
@@ -145,20 +149,34 @@ class SettingsBody(Container):
                 yield Label("Heading scale")
                 yield Input(id="layout-heading_scale")
             with TabPane("Plotter", id="tab-cnc"):
-                yield Label("CNC URL")
+                yield Label("Sender")
+                yield Select(
+                    ((kind.value, kind.value) for kind in SenderKind),
+                    id="cnc-sender",
+                    allow_blank=False,
+                )
+                yield Label("CNC.js URL")
                 yield Input(id="cnc-url")
-                yield Label("Token")
+                yield Label("CNC.js token")
                 yield Input(password=True, id="cnc-token")
-                yield Label("Port")
+                yield Label("CNC.js port")
                 yield Input(id="cnc-port")
-                yield Label("Timeout (seconds)")
+                yield Label("CNC.js timeout (seconds)")
                 yield Input(id="cnc-timeout")
+                yield Label("UGS URL")
+                yield Input(id="ugs-url")
+                yield Label("UGS timeout (seconds)")
+                yield Input(id="ugs-timeout")
                 yield Label("Feed scale (model steps per minute)")
                 yield Input(id="plotter-feed_scale")
                 yield Label("Minimum feed rate (mm/min)")
                 yield Input(id="plotter-min_feed_rate")
                 yield Label("Maximum feed rate (mm/min)")
                 yield Input(id="plotter-max_feed_rate")
+                yield Label("Pen-up Z coordinate")
+                yield Input(id="plotter-pen_up")
+                yield Label("Pen-down Z coordinate (pen pressure)")
+                yield Input(id="plotter-pen_down")
             with TabPane("Storage", id="tab-storage"):
                 yield Label("Output folder (optional)")
                 yield Input(id="output_dir")
@@ -255,13 +273,19 @@ class SettingsBody(Container):
             _get(data, "layout", "max_line_height_mm"),
         )
         self._set_input("layout-heading_scale", _get(data, "layout", "heading_scale"))
+        sender = data.get("sender") or SenderKind.CNCJS.value
+        self.query_one("#cnc-sender", Select).value = sender
         self._set_input("cnc-url", _get(data, "cnc", "url"))
         self._set_input("cnc-token", _secret(data, "cnc", "token"))
         self._set_input("cnc-port", _get(data, "cnc", "port"))
         self._set_input("cnc-timeout", _get(data, "cnc", "timeout"))
+        self._set_input("ugs-url", _get(data, "ugs", "url"))
+        self._set_input("ugs-timeout", _get(data, "ugs", "timeout"))
         self._set_input("plotter-feed_scale", _get(data, "plotter", "feed_scale"))
         self._set_input("plotter-min_feed_rate", _get(data, "plotter", "min_feed_rate"))
         self._set_input("plotter-max_feed_rate", _get(data, "plotter", "max_feed_rate"))
+        self._set_input("plotter-pen_up", _get(data, "plotter", "pen_up"))
+        self._set_input("plotter-pen_down", _get(data, "plotter", "pen_down"))
         self._set_input("output_dir", data.get("output_dir") or "")
 
     def _set_input(self, widget_id: str, value: object) -> None:
@@ -314,18 +338,23 @@ class SettingsBody(Container):
                 "port": self._input("cnc-port"),
                 "timeout": _as_float(self._input("cnc-timeout")),
             },
+            "sender": self.query_one("#cnc-sender", Select).value,
+            "ugs": {
+                "url": self._input("ugs-url"),
+                "timeout": _as_float(self._input("ugs-timeout")),
+            },
             "plotter": {
                 "feed_scale": _as_float(self._input("plotter-feed_scale")),
                 "min_feed_rate": _as_int(self._input("plotter-min_feed_rate")),
                 "max_feed_rate": _as_int(self._input("plotter-max_feed_rate")),
+                "pen_up": _as_float(self._input("plotter-pen_up")),
+                "pen_down": _as_float(self._input("plotter-pen_down")),
             },
         }
         seed = self._input("handwriting-seed")
-        if seed:
-            data["handwriting"]["seed"] = _as_int(seed)
+        data["handwriting"]["seed"] = _as_int(seed) if seed else None
         output = self._input("output_dir")
-        if output:
-            data["output_dir"] = output
+        data["output_dir"] = output or None
         return data
 
     def _input(self, widget_id: str) -> str:
@@ -408,9 +437,26 @@ class SettingsScreen(ArrowFocusMixin, Screen[None]):
 
 
 def _save_merged(store: ConfigStore, incoming: dict[str, Any]) -> None:
-    """Merge ``incoming`` into the stored config, keeping unknown keys."""
+    """Merge ``incoming`` into the stored config, keeping unknown keys.
+
+    A ``None`` value in ``incoming`` clears the key, because TOML has no null.
+    """
     existing = store.load()
-    store.save(_deep_merge(existing, incoming))
+    merged = _deep_merge(existing, incoming)
+    store.save(_drop_none(merged))
+
+
+def _drop_none(data: dict[str, Any]) -> dict[str, Any]:
+    """Return ``data`` without ``None`` values, recursively for mappings."""
+    cleaned: dict[str, Any] = {}
+    for key, value in data.items():
+        if value is None:
+            continue
+        if isinstance(value, dict):
+            cleaned[key] = _drop_none(value)
+        else:
+            cleaned[key] = value
+    return cleaned
 
 
 def _get(data: dict[str, Any], section: str, key: str) -> Any:

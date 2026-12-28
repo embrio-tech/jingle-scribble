@@ -84,9 +84,9 @@ class FitBox:
         if widest <= 0.0:
             return 0.0
         width_scale = box.width / widest
-        mean_ink = _mean_ink_height(metrics)
-        if self.max_line_height_mm > 0.0 and mean_ink > 0.0:
-            width_scale = min(width_scale, self.max_line_height_mm / mean_ink)
+        tallest = _max_ink_height(metrics)
+        if self.max_line_height_mm > 0.0 and tallest > 0.0:
+            width_scale = min(width_scale, self.max_line_height_mm / tallest)
         limit = box.height - OVERFLOW_EPSILON
         if content_height(width_scale) <= limit:
             return width_scale
@@ -109,11 +109,8 @@ def make_policy(mode: ScaleMode, max_line_height_mm: float = 0.0) -> ScalePolicy
     return FitBox(max_line_height_mm=max_line_height_mm)
 
 
-def _mean_ink_height(metrics: Sequence[LineMetrics]) -> float:
-    heights = [item.height for item in metrics]
-    if not heights:
-        return 0.0
-    return sum(heights) / len(heights)
+def _max_ink_height(metrics: Sequence[LineMetrics]) -> float:
+    return max((item.height for item in metrics), default=0.0)
 
 
 def _bisect(

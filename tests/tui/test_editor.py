@@ -327,7 +327,7 @@ async def test_preview_notifies_when_window_fails(tmp_path: Path, monkeypatch) -
         await pilot.press("ctrl+p")
         for _ in range(3):
             await pilot.pause()
-        assert "Preview window failed." in notified
+        assert "Preview failed." in notified
 
 
 async def test_preview_notifies_when_launch_fails(tmp_path: Path, monkeypatch) -> None:  # type: ignore[no-untyped-def]

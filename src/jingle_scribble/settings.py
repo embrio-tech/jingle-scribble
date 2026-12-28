@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import os
+import re
+from enum import StrEnum
 from pathlib import Path  # noqa: TC003
 from typing import Any, Literal
 
@@ -37,6 +39,9 @@ ENV_PREFIX = "JINGLE_"
 API_KEY_ALIAS = "OPENROUTER_API_KEY"
 LEGACY_SPACING_KEYS = ("line_spacing", "par_spacing")
 LEGACY_DRAW_SPEED_KEY = "draw_speed"
+
+# A legacy pen command such as ``G0 Z5;``. The Z value becomes the coordinate.
+PEN_Z_RE = re.compile(r"[Zz]\s*(?P<z>[-+]?\d*\.?\d+)")
 
 
 def migrate_legacy_spacing(data: Any) -> Any:
@@ -121,6 +126,20 @@ class CncSettings(BaseModel):
     timeout: float = Field(default=30.0, gt=0.0)
 
 
+class UgsSettings(BaseModel):
+    """Settings for a Universal Gcode Sender web pendant."""
+
+    url: str = "http://ugs.iot.local:8080"
+    timeout: float = Field(default=30.0, gt=0.0)
+
+
+class SenderKind(StrEnum):
+    """Which plotter service receives the GCODE."""
+
+    CNCJS = "cncjs"
+    UGS = "ugs"
+
+
 class HandwritingSettings(BaseModel):
     """Handwriting synthesis settings."""
 
@@ -149,8 +168,18 @@ class PlotterSettings(BaseModel):
     feed_scale: float = Field(default=DEFAULT_FEED_SCALE, gt=0.0, allow_inf_nan=False)
     min_feed_rate: int = Field(default=DEFAULT_MIN_FEED_RATE, ge=1)
     max_feed_rate: int = Field(default=DEFAULT_MAX_FEED_RATE, ge=1)
-    pen_up: str = "G0 Z0;"
-    pen_down: str = "G0 Z5;"
+    pen_up: float = 0.0
+    pen_down: float = Field(default=5.0, description="pen-down Z coordinate, the pen pressure")
+
+    @field_validator("pen_up", "pen_down", mode="before")
+    @classmethod
+    def _pen_coordinate(cls, value: Any) -> Any:
+        """Accept a legacy command string such as ``G0 Z5;`` and keep its Z."""
+        if isinstance(value, str):
+            match = PEN_Z_RE.search(value)
+            if match is not None:
+                return float(match.group("z"))
+        return value
 
     @model_validator(mode="after")
     def _check_feed_limits(self) -> PlotterSettings:
@@ -176,7 +205,9 @@ class Settings(BaseSettings):
     )
 
     openrouter: OpenRouterSettings = Field(default_factory=OpenRouterSettings)
+    sender: SenderKind = SenderKind.CNCJS
     cnc: CncSettings = Field(default_factory=CncSettings)
+    ugs: UgsSettings = Field(default_factory=UgsSettings)
     paper: PaperSpec = Field(default_factory=PaperSpec)
     handwriting: HandwritingSettings = Field(default_factory=HandwritingSettings)
     layout: LayoutSettings = Field(default_factory=LayoutSettings)

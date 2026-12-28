@@ -28,9 +28,14 @@ def test_defaults() -> None:
     assert settings.layout.embellishment_height == 12.0
     assert settings.openrouter.sketch_model == ""
     assert settings.openrouter.sketch_max_tokens == 4000
+    assert settings.sender == "cncjs"
+    assert settings.ugs.url == "http://ugs.iot.local:8080"
+    assert settings.ugs.timeout == 30.0
     assert settings.plotter.feed_scale == 1584.0
     assert settings.plotter.min_feed_rate == 100
     assert settings.plotter.max_feed_rate == 2000
+    assert settings.plotter.pen_up == 0.0
+    assert settings.plotter.pen_down == 5.0
 
 
 def test_layout_v_align_env_override(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -47,6 +52,16 @@ def test_invalid_v_align_raises(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("JINGLE_LAYOUT__V_ALIGN", "sideways")
     with pytest.raises(ConfigError):
         load_settings()
+
+
+def test_sender_env_override(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("JINGLE_SENDER", "ugs")
+    assert load_settings().sender == "ugs"
+
+
+def test_invalid_sender_raises() -> None:
+    with pytest.raises(ConfigError):
+        load_settings(sender="grbl")
 
 
 def test_max_line_height_must_not_be_negative() -> None:
@@ -165,6 +180,12 @@ def test_legacy_draw_speed_key_is_removed() -> None:
 def test_feed_scale_must_be_positive() -> None:
     with pytest.raises(ConfigError):
         load_settings(plotter={"feed_scale": 0.0})
+
+
+def test_pen_down_accepts_a_legacy_command_string() -> None:
+    settings = load_settings(plotter={"pen_up": "G0 Z0;", "pen_down": "G0 Z7.5;"})
+    assert settings.plotter.pen_up == 0.0
+    assert settings.plotter.pen_down == 7.5
 
 
 def test_feed_scale_must_be_finite() -> None:

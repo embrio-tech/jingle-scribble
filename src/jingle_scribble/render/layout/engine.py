@@ -87,8 +87,8 @@ def layout_card(
     )
 
     box = Box(width=paper.width - paper.margin, height=paper.height - paper.margin)
-    mean_ink = _mean_ink_height(raw_metrics)
-    advances_at = _advances_at(items, spec, mean_ink)
+    base_ink = _max_ink_height(raw_metrics)
+    advances_at = _advances_at(items, spec, base_ink)
     scale = policy.scale(metrics, box, lambda s: sum(advances_at(s))) if metrics else 1.0
     scale = _inline_scale_limit(items, spec, box, scale)
     if scale <= 0.0:
@@ -100,7 +100,7 @@ def layout_card(
     check_fits(sum(advances) + paper.margin, paper)
 
     tops = item_tops(advances)
-    origin_y = _origin_y(spec, line_pitch(mean_ink, scale), tops, items, advances)
+    origin_y = _origin_y(spec, line_pitch(base_ink, scale), tops, items, advances)
     placed: list[PlacedLine] = []
     for item, top in zip(items, tops, strict=True):
         y = origin_y + top
@@ -108,7 +108,7 @@ def layout_card(
             placed.append(_place_drawing(item, spec, box, y))
             continue
         if isinstance(item, AdornedText):
-            pitch = _item_pitch(item, line_pitch(mean_ink, scale))
+            pitch = _item_pitch(item, line_pitch(base_ink, scale))
             placed.extend(
                 _place_adorned(
                     item,
@@ -162,10 +162,10 @@ def _item_pitch(item: LayoutItem, base_pitch: float) -> float:
 def _advances_at(
     items: Sequence[LayoutItem],
     spec: LayoutSpec,
-    mean_ink: float,
+    base_ink: float,
 ) -> Callable[[float], list[float]]:
     def advances(scale: float) -> list[float]:
-        base_pitch = line_pitch(mean_ink, scale)
+        base_pitch = line_pitch(base_ink, scale)
         return [
             _advance(
                 item,
@@ -404,9 +404,14 @@ def _place_points(
     return placed
 
 
-def _mean_ink_height(metrics: list[LineMetrics]) -> float:
+def _max_ink_height(metrics: list[LineMetrics]) -> float:
+    """Return the tallest raw ink height.
+
+    The pitch uses the maximum, not the mean, so a line with ascenders,
+    descenders, or a size marker never overlaps the next line.
+    """
     heights = [item.height for item in metrics]
-    return float(np.mean(heights)) if heights else 0.0
+    return float(max(heights)) if heights else 0.0
 
 
 def _origin_y(

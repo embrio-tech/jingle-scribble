@@ -205,7 +205,7 @@ class CardEditor(ArrowFocusMixin, Screen[None]):
         self.app.notify("Card drawn.", timeout=5)
 
     def action_preview(self) -> None:
-        """Open the drawn SVG in a plain preview window."""
+        """Open the drawn SVG in the browser, with a window fallback."""
         if not self._has_output():
             self.app.notify("Draw the card first.", severity="error", timeout=10)
             return
@@ -233,7 +233,7 @@ class CardEditor(ArrowFocusMixin, Screen[None]):
         except subprocess.TimeoutExpired:
             return
         if process.returncode != 0:
-            self.app.notify("Preview window failed.", severity="error", timeout=10)
+            self.app.notify("Preview failed.", severity="error", timeout=10)
 
     def action_send_gcode(self) -> None:
         """Send the drawn GCODE to the plotter in a worker."""

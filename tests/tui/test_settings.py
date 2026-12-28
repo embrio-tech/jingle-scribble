@@ -49,6 +49,43 @@ async def test_prefill_from_defaults(tmp_path: Path) -> None:
         assert body.query_one("#plotter-feed_scale", Input).value == "1584.0"
         assert body.query_one("#plotter-min_feed_rate", Input).value == "100"
         assert body.query_one("#plotter-max_feed_rate", Input).value == "2000"
+        assert body.query_one("#plotter-pen_up", Input).value == "0.0"
+        assert body.query_one("#plotter-pen_down", Input).value == "5.0"
+        assert body.query_one("#cnc-sender", Select).value == "cncjs"
+        assert body.query_one("#ugs-url", Input).value == "http://ugs.iot.local:8080"
+        assert body.query_one("#ugs-timeout", Input).value == "30.0"
+
+
+async def test_save_pen_down_round_trip(tmp_path: Path) -> None:
+    runtime, _, _ = build_runtime(tmp_path)
+    app = JingleScribbleApp(runtime)
+    async with app.run_test() as pilot:
+        await _open_settings(pilot)
+        body = _body(app)
+        body.query_one("#plotter-pen_up", Input).value = "0.5"
+        body.query_one("#plotter-pen_down", Input).value = "7.5"
+        _screen(app).action_save()
+        for _ in range(6):
+            await pilot.pause()
+        assert runtime.settings.plotter.pen_up == 0.5
+        assert runtime.settings.plotter.pen_down == 7.5
+
+
+async def test_save_sender_and_ugs_round_trip(tmp_path: Path) -> None:
+    runtime, _, _ = build_runtime(tmp_path)
+    app = JingleScribbleApp(runtime)
+    async with app.run_test() as pilot:
+        await _open_settings(pilot)
+        body = _body(app)
+        body.query_one("#cnc-sender", Select).value = "ugs"
+        body.query_one("#ugs-url", Input).value = "http://pendant.local:8080"
+        body.query_one("#ugs-timeout", Input).value = "12.5"
+        _screen(app).action_save()
+        for _ in range(6):
+            await pilot.pause()
+        assert runtime.settings.sender == "ugs"
+        assert runtime.settings.ugs.url == "http://pendant.local:8080"
+        assert runtime.settings.ugs.timeout == 12.5
 
 
 async def test_save_layout_widgets_round_trip(tmp_path: Path) -> None:
@@ -91,6 +128,39 @@ async def test_prefill_migrates_legacy_spacing(tmp_path: Path) -> None:
         body = _body(app)
         assert body.query_one("#layout-line_spacing", Input).value == "1.6"
         assert body.query_one("#layout-par_spacing", Input).value == "0.4"
+
+
+async def test_save_clears_the_handwriting_seed(tmp_path: Path) -> None:
+    runtime, _, _ = build_runtime(tmp_path)
+    runtime.config_store.save({"handwriting": {"seed": 7}})
+    app = JingleScribbleApp(runtime)
+    async with app.run_test() as pilot:
+        await _open_settings(pilot)
+        body = _body(app)
+        assert body.query_one("#handwriting-seed", Input).value == "7"
+        body.query_one("#handwriting-seed", Input).value = ""
+        _screen(app).action_save()
+        for _ in range(6):
+            await pilot.pause()
+        assert runtime.settings.handwriting.seed is None
+        saved = runtime.config_store.load()
+        handwriting = saved["handwriting"]
+        assert isinstance(handwriting, dict)
+        assert "seed" not in handwriting
+
+
+async def test_save_clears_the_output_dir(tmp_path: Path) -> None:
+    runtime, _, _ = build_runtime(tmp_path)
+    runtime.config_store.save({"output_dir": str(tmp_path / "cards")})
+    app = JingleScribbleApp(runtime)
+    async with app.run_test() as pilot:
+        await _open_settings(pilot)
+        body = _body(app)
+        body.query_one("#output_dir", Input).value = ""
+        _screen(app).action_save()
+        for _ in range(6):
+            await pilot.pause()
+        assert runtime.settings.output_dir is None
 
 
 async def test_save_writes_file_and_reloads(tmp_path: Path) -> None:

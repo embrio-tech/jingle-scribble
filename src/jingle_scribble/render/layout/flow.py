@@ -16,9 +16,9 @@ if TYPE_CHECKING:
 OVERFLOW_EPSILON = 1e-6
 
 
-def line_pitch(mean_ink_height: float, scale: float) -> float:
+def line_pitch(base_ink_height: float, scale: float) -> float:
     """Return the base vertical pitch for one spacing unit."""
-    return mean_ink_height * scale
+    return base_ink_height * scale
 
 
 def item_tops(advances: Sequence[float]) -> list[float]:

@@ -11,11 +11,11 @@ The handwriting model comes from
 
 ## Requirements
 
-- Python 3.12 or newer, built with Tk for the `ctrl+p` preview window.
+- Python 3.12 or newer. Tk is needed only for the fallback preview window.
 - [uv](https://docs.astral.sh/uv/).
 - An OpenRouter API key (optional). Without a key, every action works except
   Improve.
-- A CNC.js server for a pen plotter (optional).
+- A CNC.js server or a UGS web pendant for a pen plotter (optional).
 
 ## Install
 
@@ -63,9 +63,11 @@ file and keeps unknown keys, but it does not keep comments.
 | `openrouter.sketch_max_tokens` | sketch response token cap | `4000` |
 | `openrouter.temperature` | sampling temperature | `0.7` |
 | `openrouter.max_words` | maximum card words | `160` |
+| `sender` | plotter service: `cncjs` or `ugs` | `cncjs` |
 | `cnc.url` | CNC.js base URL | `http://cnc.iot.local:8000` |
 | `cnc.token` | CNC.js bearer token | empty |
 | `cnc.port` | plotter serial port | `/dev/ttyACM0` |
+| `ugs.url` | UGS web pendant base URL | `http://ugs.iot.local:8080` |
 | `paper.width` | paper width in mm | `105.0` |
 | `paper.height` | paper height in mm | `140.0` |
 | `paper.margin` | paper margin in mm | `16.0` |
@@ -85,9 +87,21 @@ file and keeps unknown keys, but it does not keep comments.
 | `plotter.feed_scale` | feed rate scale in model steps per minute | `1584.0` |
 | `plotter.min_feed_rate` | minimum draw feed rate in mm/min | `100` |
 | `plotter.max_feed_rate` | maximum draw feed rate in mm/min | `2000` |
-| `plotter.pen_up` | pen-up command | `G0 Z0;` |
-| `plotter.pen_down` | pen-down command | `G0 Z5;` |
+| `plotter.pen_up` | pen-up Z coordinate | `0.0` |
+| `plotter.pen_down` | pen-down Z coordinate; higher is more pen pressure | `5.0` |
 | `output_dir` | output folder | `~/.jingle-scribble/output` |
+
+## Send the GCODE
+
+The **Transfer GCODE** action (`ctrl+t`) sends the drawn card to the plotter.
+Set `sender` to choose the service:
+
+- `cncjs` posts the GCODE to a CNC.js server at `cnc.url` with the CNC.js port
+  `cnc.port`. A `cnc.token` adds a bearer token.
+- `ugs` posts the GCODE to the UGS web pendant at `ugs.url`. Enable the web
+  pendant in UGS, or run UGS in daemon mode. The pendant API uses no token.
+
+Both services use the same GCODE file that the app writes.
 
 ## Card syntax
 
@@ -204,6 +218,14 @@ folder. The command needs an API key. Preview the result with
 so the command uses `openrouter.model`. Spatial drawing needs a strong model;
 set `openrouter.sketch_model` to a model that is good at drawing.
 
+The preview writes `preview.html` next to the first SVG and opens it in the
+browser. The browser renders the real SVG file, so the preview matches the
+export at full display quality. Give more than one SVG for a contact sheet
+with one card per file. Use `--window` to force the tkinter fallback window,
+`--smooth` to round the strokes for a presentation view, and `--no-open` to
+write the file and print its path only. `ctrl+p` in the app uses the same
+command.
+
 ## Use the text interface
 
 The app opens a splash, then a menu with **Write a card**, **Settings**, and
@@ -228,7 +250,7 @@ On the editor, the keys are:
 |---|---|
 | `ctrl+r` | Improve the text (needs an API key) |
 | `ctrl+g` | Draw the card (needs text) |
-| `ctrl+p` | Open the SVG in a plain preview window (needs a drawn card) |
+| `ctrl+p` | Open the SVG in the browser, with a window fallback (needs a drawn card) |
 | `ctrl+t` | Transfer the GCODE to the plotter (needs a drawn card) |
 | `ctrl+s` | Save the draft now |
 | `escape` | Save the draft and return to the menu |

@@ -22,6 +22,7 @@ class SvgStyle:
     color: str = "black"
     background: str = "white"
     linecap: str = "round"
+    linejoin: str = "round"
 
 
 DEFAULT_STYLE = SvgStyle()
@@ -60,6 +61,7 @@ def render_svg(layout: Layout, style: SvgStyle = DEFAULT_STYLE) -> str:
             color=style.color,
             width=style.stroke_width,
             linecap=style.linecap,
+            linejoin=style.linejoin,
         ).fill("none")
         drawing.add(path)
     return str(drawing.tostring())

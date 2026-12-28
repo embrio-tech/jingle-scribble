@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from .handwriting.synthesizer import get_synthesizer
-from .integrations.cnc import CncClient
+from .integrations.sender import build_sender
 from .pipeline import CardPipeline
 from .text.llm import build_improver
 
@@ -32,7 +32,7 @@ class AppRuntime:
         self.drafts = drafts
         self.config_store = config_store
         self.pipeline = self._build_pipeline(settings)
-        self.cnc: CncSender = CncClient(settings.cnc)
+        self.cnc: CncSender = build_sender(settings)
 
     def _build_pipeline(self, settings: Settings) -> CardPipeline:
         synthesizer = get_synthesizer(settings.handwriting.device)
@@ -48,7 +48,7 @@ class AppRuntime:
         old_cnc = self.cnc
         self.settings = settings
         self.pipeline = self._build_pipeline(settings)
-        self.cnc = CncClient(settings.cnc)
+        self.cnc = build_sender(settings)
         if old_pipeline.improver is not None:
             await old_pipeline.improver.aclose()
         await old_cnc.aclose()

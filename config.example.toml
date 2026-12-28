@@ -19,10 +19,16 @@ temperature = 0.7
 timeout = 60.0
 max_words = 160
 
+sender = "cncjs"           # plotter service: "cncjs" or "ugs"
+
 [cnc]
 url = "http://cnc.iot.local:8000"
 token = ""                # CNC.js bearer token
 port = "/dev/ttyACM0"
+timeout = 30.0
+
+[ugs]
+url = "http://ugs.iot.local:8080"   # UGS web pendant base URL
 timeout = 30.0
 
 [paper]
@@ -51,7 +57,7 @@ heading_scale = 1.5       # size multiplier for a `# ` heading line
 feed_scale = 1584.0       # model steps per minute; converts segment length to feed rate
 min_feed_rate = 100       # minimum draw feed rate in mm/min
 max_feed_rate = 2000      # maximum draw feed rate in mm/min
-pen_up = "G0 Z0;"
-pen_down = "G0 Z5;"
+pen_up = 0.0               # Z coordinate with the pen up
+pen_down = 5.0             # Z coordinate with the pen down; higher is more pen pressure
 
 # output_dir = "/absolute/path/to/output"   # unset uses ~/.jingle-scribble/output

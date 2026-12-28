@@ -55,8 +55,8 @@ class GcodeProfile:
     def from_settings(cls, plotter: PlotterSettings) -> GcodeProfile:
         """Build a profile from the plotter settings, keeping the grammar."""
         return cls(
-            pen_up=plotter.pen_up,
-            pen_down=plotter.pen_down,
+            pen_up=_pen_command(plotter.pen_up),
+            pen_down=_pen_command(plotter.pen_down),
             feed_scale=plotter.feed_scale,
             min_feed_rate=plotter.min_feed_rate,
             max_feed_rate=plotter.max_feed_rate,
@@ -64,6 +64,11 @@ class GcodeProfile:
 
 
 DEFAULT_PROFILE = GcodeProfile()
+
+
+def _pen_command(z: float) -> str:
+    """Return the pen Z command for one coordinate."""
+    return f"G0 Z{z:g};"
 
 
 def _fmt(value: float, precision: int) -> str:
